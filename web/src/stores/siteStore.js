@@ -3,6 +3,9 @@ import api, { unwrap } from '../services/api'
 
 let pending = null
 
+/** Shown until the shop sets its own name in the POS. */
+export const DEFAULT_BRAND = 'Your Brand'
+
 /**
  * Site-wide settings from GET /v1/site-config (Administration › Integrations and
  * Website › Banners in the POS): shop details, public tracking ids, payment
@@ -19,6 +22,8 @@ export const useSiteStore = defineStore('site', {
     maps: { enabled: false, browser_key: null, default_center: { lat: 23.8103, lng: 90.4125 } },
   }),
   getters: {
+    /** The shop's name (POS: Administration › Integrations › Website › Site name). */
+    brand: (state) => String(state.shop.siteName || '').trim() || DEFAULT_BRAND,
     mapsEnabled: (state) => Boolean(state.maps.enabled && state.maps.browser_key),
   },
   actions: {
