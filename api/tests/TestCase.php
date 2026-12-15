@@ -3,6 +3,7 @@
 namespace Tests;
 
 use App\Models\Central\Tenant;
+use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 
 /**
@@ -27,6 +28,7 @@ abstract class TestCase extends BaseTestCase
             'code' => 'test', 'name' => 'Test Pharmacy', 'status' => 'active',
             'database' => config('database.connections.tenant.database'),
         ]);
+        app(TenantContext::class)->initialize($this->testTenant);
         $this->withHeader('X-Tenant', 'test');
     }
 }

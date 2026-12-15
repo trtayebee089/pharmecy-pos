@@ -1,0 +1,112 @@
+<?php
+
+namespace App\Tenancy;
+
+use App\Models\Central\Tenant;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+
+/**
+ * The pharmacy this request, job or command works for. Points the default
+ * `tenant` database connection, the cache prefix (and so rate limits) and the
+ * `local`/`public` disks at that pharmacy. With no pharmacy selected the tenant
+ * connection has no database, so any pharmacy query fails instead of leaking.
+ */
+class TenantContext
+{
+    /** Database name used while no pharmacy is selected: any query fails and says why. */
+    public const NO_PHARMACY = 'no_pharmacy_selected';
+
+    private ?Tenant $current = null;
+
+    /** @var array{prefix: string, local: string, public: string, publicUrl: ?string} */
+    private array $original;
+
+    public function __construct(private TenantDatabases $databases)
+    {
+        $this->original = [
+            'prefix' => (string) config('cache.prefix'),
+            'local' => (string) config('filesystems.disks.local.root'),
+            'public' => (string) config('filesystems.disks.public.root'),
+            'publicUrl' => config('filesystems.disks.public.url'),
+        ];
+    }
+
+    public function current(): ?Tenant
+    {
+        return $this->current;
+    }
+
+    public function initialize(Tenant $tenant): void
+    {
+        $this->useDatabase($this->databaseFor($tenant));
+        $this->useCachePrefix("t{$tenant->id}_");
+        $this->useDisks(
+            storage_path("app/tenants/{$tenant->id}/private"),
+            storage_path("app/public/tenants/{$tenant->id}"),
+            rtrim((string) config('app.url'), '/')."/storage/tenants/{$tenant->id}",
+        );
+        $this->current = $tenant;
+    }
+
+    public function end(): void
+    {
+        $this->useDatabase(self::NO_PHARMACY);
+        $this->useCachePrefix($this->original['prefix']);
+        $this->useDisks($this->original['local'], $this->original['public'], $this->original['publicUrl']);
+        $this->current = null;
+    }
+
+    /**
+     * Runs $fn for $tenant, then puts back whichever pharmacy (or none) was current, even if $fn throws.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $fn
+     * @return T
+     */
+    public function run(Tenant $tenant, callable $fn): mixed
+    {
+        $previous = $this->current;
+        $this->initialize($tenant);
+        try {
+            return $fn();
+        } finally {
+            $previous ? $this->initialize($previous) : $this->end();
+        }
+    }
+
+    private function databaseFor(Tenant $tenant): string
+    {
+        $name = (string) $tenant->database;
+
+        // The test pharmacy reuses the in-memory test database as it is.
+        return $name === ':memory:' ? $name : $this->databases->connectionName($name);
+    }
+
+    private function useDatabase(string $database): void
+    {
+        if (config('database.connections.tenant.database') !== $database) {
+            config(['database.connections.tenant.database' => $database]);
+            DB::purge('tenant');
+        }
+        DB::setDefaultConnection('tenant');
+    }
+
+    private function useCachePrefix(string $prefix): void
+    {
+        config(['cache.prefix' => $prefix]);
+        // Rate limits are kept apart by TenantRateLimiter's keys, not by this prefix.
+        app('cache')->forgetDriver(array_keys((array) config('cache.stores')));
+    }
+
+    private function useDisks(string $local, string $public, ?string $publicUrl): void
+    {
+        config([
+            'filesystems.disks.local.root' => $local,
+            'filesystems.disks.public.root' => $public,
+            'filesystems.disks.public.url' => $publicUrl,
+        ]);
+        Storage::forgetDisk(['local', 'public']);
+    }
+}

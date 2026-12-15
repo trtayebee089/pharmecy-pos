@@ -11,7 +11,10 @@ use App\Services\Pricing;
 use App\Services\StockLedger;
 use App\Tenancy\MysqlTenantDatabases;
 use App\Tenancy\SqliteTenantDatabases;
+use App\Tenancy\TenantContext;
 use App\Tenancy\TenantDatabases;
+use App\Tenancy\TenantRateLimiter;
+use Illuminate\Cache\RateLimiter as CacheRateLimiter;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -26,6 +29,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(Pricing::class);
         $this->app->scoped(LoyaltySettings::class);
         $this->app->singleton(StockLedger::class);
+        $this->app->singleton(TenantContext::class);
+        // extend, not bind: the cache provider is deferred and would replace a binding when it loads.
+        $this->app->extend(CacheRateLimiter::class, fn ($limiter, $app) => new TenantRateLimiter(
+            $app->make('cache')->driver($app['config']->get('cache.limiter'))
+        ));
         $this->app->singleton(TenantDatabases::class, fn () => config('database.connections.tenant.driver') === 'sqlite'
             ? new SqliteTenantDatabases
             : new MysqlTenantDatabases);
