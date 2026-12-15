@@ -17,11 +17,15 @@ if [ ! -f "$BASE/shared/.env" ]; then
   ln -sfn "$BASE/shared/.env" "$REL/api/.env"
   (cd "$REL/api" && "$PHP" artisan key:generate --force >/dev/null)
   echo
-  echo "FIRST DEPLOY: fill the <...> values in $BASE/shared/.env (database names, user, password),"
-  echo "then run the same deploy command again. Nothing is live yet."
+  echo "FIRST DEPLOY: replace every <account> and CHANGE_ME in $BASE/shared/.env (database names,"
+  echo "user, password), then run the same deploy command again. Nothing is live yet."
   exit 0
 fi
 ln -sfn "$BASE/shared/.env" "$REL/api/.env"
+if grep -vE '^[[:space:]]*#' "$BASE/shared/.env" | grep -qE '<account>|CHANGE_ME'; then
+  echo "$BASE/shared/.env still has <account> or CHANGE_ME values: fill them in, then deploy again. Nothing changed." >&2
+  exit 1
+fi
 
 cd "$REL/api"
 "$PHP" artisan package:discover --ansi >/dev/null
