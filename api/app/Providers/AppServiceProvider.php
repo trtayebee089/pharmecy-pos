@@ -12,6 +12,7 @@ use App\Services\Pricing;
 use App\Services\StockLedger;
 use App\Tenancy\DirectoryObserver;
 use App\Tenancy\MysqlTenantDatabases;
+use App\Tenancy\PanelMysqlTenantDatabases;
 use App\Tenancy\QueueTenancy;
 use App\Tenancy\SqliteTenantDatabases;
 use App\Tenancy\TenantContext;
@@ -38,9 +39,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->extend(CacheRateLimiter::class, fn ($limiter, $app) => new TenantRateLimiter(
             $app->make('cache')->driver($app['config']->get('cache.limiter'))
         ));
-        $this->app->singleton(TenantDatabases::class, fn () => config('database.connections.tenant.driver') === 'sqlite'
-            ? new SqliteTenantDatabases
-            : new MysqlTenantDatabases);
+        // Pharmacy databases: SQLite files, MySQL created by the app (VPS), or MySQL made in the hosting panel.
+        $this->app->singleton(TenantDatabases::class, fn () => match (true) {
+            config('database.connections.tenant.driver') === 'sqlite' => new SqliteTenantDatabases,
+            config('tenancy.databases') === 'panel' => new PanelMysqlTenantDatabases,
+            default => new MysqlTenantDatabases,
+        });
         $this->app->singleton(DocumentNumbers::class);
         $this->app->scoped(Integrations::class);
     }

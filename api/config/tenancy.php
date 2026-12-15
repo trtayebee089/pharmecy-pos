@@ -14,6 +14,9 @@ return [
     'admin_host' => env('TENANCY_ADMIN_HOST', 'admin.hivelabsbd.com'),
     'base_domain' => env('TENANCY_BASE_DOMAIN', 'hivelabsbd.com'),
     'db_prefix' => env('TENANCY_DB_PREFIX', 'ph_'),
+    // How pharmacy MySQL databases come to exist: 'server' (the app creates them; VPS) or
+    // 'panel' (made in the hosting panel first; shared hosting, where the prefix is `<account>_ph_`).
+    'databases' => env('TENANCY_DATABASES', 'server'),
     // Never a pharmacy code (codes become <code>.<base_domain>). The platform's own
     // hosts above are refused as well, whatever they are set to.
     'reserved' => [
