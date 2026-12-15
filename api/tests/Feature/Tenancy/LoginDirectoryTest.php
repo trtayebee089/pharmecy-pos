@@ -5,6 +5,7 @@ use App\Models\Central\TenantLogin;
 use App\Models\Rider;
 use App\Models\User;
 use App\Tenancy\LoginDirectory;
+use Illuminate\Support\Facades\DB;
 
 const CLASH = 'This phone/email is already registered on the platform; use another one.';
 
@@ -111,4 +112,34 @@ it('refuses a rider phone already used at another pharmacy', function () {
 
     $this->actingAs(posUser('Admin'))->postJson('/api/pos/v1/delivery/riders', ['name' => 'Karim', 'phone' => '01912345678', 'password' => 'secret12'])
         ->assertUnprocessable()->assertJsonPath('errors.phone.0', CLASH);
+});
+
+it('leaves the directory alone when a save changes nothing it records', function () {
+    $user = User::factory()->create(['email' => 'quiet@shop.test']);
+    $rider = Rider::create(['name' => 'R', 'phone' => '01612345678', 'password' => 'secret12']);
+    DB::connection('central')->flushQueryLog();
+    DB::connection('central')->enableQueryLog();
+
+    $user->forceFill(['last_login_at' => now()])->save();
+    $rider->forceFill(['last_seen_at' => now()])->save();
+
+    expect(DB::connection('central')->getQueryLog())->toBe([]);
+});
+
+it('keeps the directory as it was when the pharmacy transaction rolls back', function () {
+    $user = User::factory()->create(['email' => 'before@shop.test']);
+
+    try {
+        DB::transaction(function () use ($user) {
+            User::factory()->create(['email' => 'rolled@shop.test']);
+            $user->update(['email' => 'after@shop.test']);
+            throw new RuntimeException('later step failed');
+        });
+    } catch (RuntimeException) {
+    }
+
+    $directory = app(LoginDirectory::class);
+    expect($directory->find('rolled@shop.test'))->toBeNull()
+        ->and($directory->find('after@shop.test'))->toBeNull()
+        ->and($directory->find('before@shop.test')?->subject_id)->toBe($user->id);
 });

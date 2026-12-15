@@ -34,4 +34,45 @@ void main() {
 
     expect(sent.headers.containsKey('X-Tenant'), isFalse);
   });
+
+  test('ends a session saved before pharmacy codes (token without one)', () async {
+    var requests = 0;
+    var signedOut = 0;
+    final client = ApiClient(
+      client: MockClient((request) async {
+        requests++;
+        return http.Response('{"success":true,"data":{}}', 200);
+      }),
+    )
+      ..token = 'abc'
+      ..onUnauthorized = () => signedOut++;
+
+    await expectLater(
+      client.get('me'),
+      throwsA(isA<ApiException>().having((e) => e.isUnauthorized, 'isUnauthorized', isTrue)),
+    );
+    expect(signedOut, 1);
+    expect(requests, 0);
+  });
+
+  for (final refusal in [
+    (404, 'tenant_not_found', 'Pharmacy not found.'),
+    (403, 'tenant_cancelled', 'This pharmacy is no longer on the platform.'),
+  ]) {
+    test('signs out when the pharmacy is gone (${refusal.$2})', () async {
+      var signedOut = 0;
+      final client = ApiClient(
+        client: MockClient((request) async => http.Response(
+              '{"message":"${refusal.$3}","code":"${refusal.$2}"}',
+              refusal.$1,
+            )),
+      )
+        ..token = 'abc'
+        ..tenant = 'acme'
+        ..onUnauthorized = () => signedOut++;
+
+      await expectLater(client.get('me'), throwsA(isA<ApiException>()));
+      expect(signedOut, 1);
+    });
+  }
 }

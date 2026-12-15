@@ -28,28 +28,34 @@ class TenantsCreate extends Command
 
             return self::FAILURE;
         }
-        if (Tenant::where('code', $code)->exists()) {
+        $tenant = Tenant::where('code', $code)->first();
+        if ($tenant && $tenant->status !== 'provisioning_failed') {
             $this->error("The code '{$code}' is already used by another pharmacy.");
 
             return self::FAILURE;
         }
-        if (blank($this->option('owner-name'))) {
+        // Retrying a failed setup: the owner given now, or the one saved on the first attempt.
+        $owner = [
+            'name' => $this->option('owner-name') ?: $tenant?->owner_name,
+            'email' => $this->option('owner-email') ?: ($this->option('owner-phone') ? null : $tenant?->owner_email),
+            'phone' => $this->option('owner-phone') ?: ($this->option('owner-email') ? null : $tenant?->owner_phone),
+        ];
+        if (blank($owner['name'])) {
             $this->error('--owner-name is required.');
 
             return self::FAILURE;
         }
-
-        $days = (int) $this->option('trial-days');
-        $tenant = Tenant::create([
-            'code' => $code, 'name' => (string) $this->argument('name'),
-            'trial_ends_at' => $days > 0 ? now()->addDays($days) : null,
-        ]);
-
-        try {
-            $password = $provisioner->provision($tenant, [
-                'name' => (string) $this->option('owner-name'),
-                'email' => $this->option('owner-email'), 'phone' => $this->option('owner-phone'),
+        if ($tenant) {
+            $this->warn("Setting up '{$code}' again (the last attempt failed: {$tenant->provisioning_error}).");
+        } else {
+            $days = (int) $this->option('trial-days');
+            $tenant = Tenant::create([
+                'code' => $code, 'name' => (string) $this->argument('name'),
+                'trial_ends_at' => $days > 0 ? now()->addDays($days) : null,
             ]);
+        }
+        try {
+            $password = $provisioner->provision($tenant, $owner);
         } catch (Throwable $e) {
             $this->error("Provisioning failed: {$e->getMessage()}");
 

@@ -11,6 +11,7 @@ use App\Tenancy\TenantProvisioner;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Event;
 
 class RecordProductJob implements ShouldQueue
 {
@@ -91,4 +92,50 @@ it('runs a queued job in the pharmacy that dispatched it', function () {
     expect($ctx->run($a, fn () => Product::where('name', 'From-A')->exists()))->toBeTrue()
         ->and($ctx->run($b, fn () => Product::where('name', 'From-A')->exists()))->toBeFalse()
         ->and($ctx->current()?->is($b))->toBeTrue(); // the worker gives back the pharmacy it found
+});
+
+it('refuses an owner whose login is already on the platform before creating a database', function () {
+    $first = Tenant::create(['code' => 'first', 'name' => 'First']);
+    app(TenantProvisioner::class)->provision($first, ['name' => 'A', 'email' => 'taken@owner.test']);
+    $second = Tenant::create(['code' => 'second', 'name' => 'Second']);
+
+    expect(fn () => app(TenantProvisioner::class)->provision($second, ['name' => 'B', 'email' => 'Taken@Owner.test']))
+        ->toThrow(InvalidArgumentException::class, LoginDirectory::CLASH);
+
+    expect($second->refresh()->status)->toBe('provisioning_failed')
+        ->and(app(TenantDatabases::class)->exists($second->database))->toBeFalse()
+        ->and(app(LoginDirectory::class)->find('taken@owner.test')->tenant_id)->toBe($first->id);
+});
+
+it('frees the owner login when setup fails, and a retry finishes the pharmacy', function () {
+    $fail = true;
+    Event::listen('eloquent.saved: '.User::class, function () use (&$fail) {
+        if ($fail) {
+            throw new RuntimeException('step after the owner failed');
+        }
+    });
+    $tenant = Tenant::create(['code' => 'retryco', 'name' => 'Retry Co']);
+
+    expect(fn () => app(TenantProvisioner::class)->provision($tenant, ['name' => 'O', 'email' => 'owner@retry.test']))
+        ->toThrow(RuntimeException::class);
+    expect($tenant->refresh()->status)->toBe('provisioning_failed')
+        ->and(app(LoginDirectory::class)->find('owner@retry.test'))->toBeNull();
+
+    $fail = false;
+    $this->artisan('tenants:create', ['code' => 'retryco', 'name' => 'Retry Co'])
+        ->expectsOutputToContain('Temporary password:')
+        ->assertSuccessful();
+
+    expect($tenant->refresh()->status)->toBe('active')
+        ->and(app(LoginDirectory::class)->find('owner@retry.test')?->tenant_id)->toBe($tenant->id);
+});
+
+it('never re-provisions a pharmacy that is already running', function () {
+    $tenant = Tenant::create(['code' => 'liveco', 'name' => 'Live Co']);
+    app(TenantProvisioner::class)->provision($tenant, ['name' => 'O', 'email' => 'owner@live.test']);
+
+    $this->artisan('tenants:create', ['code' => 'liveco', 'name' => 'Live Co'])->assertFailed();
+    expect(fn () => app(TenantProvisioner::class)->provision($tenant->refresh(), ['name' => 'O', 'email' => 'x@live.test']))
+        ->toThrow(InvalidArgumentException::class);
+    expect($tenant->refresh()->status)->toBe('active');
 });

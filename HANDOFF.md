@@ -24,10 +24,10 @@ former customer, and its cutover is no longer planned.
   riders signing in with phone or email at the shared link, the POS on bearer
   tokens with `X-Tenant`, and the rider app sending the pharmacy code.
 - How to run it locally: `api/README.md` › "Tenancy".
-- Tests: `php vendor/bin/pest` → **304 passing** (SQLite). The MySQL suite was not
+- Tests: `php vendor/bin/pest` → **311 passing** (SQLite). The MySQL suite was not
   run: the local `redpharma` user has no rights on `redpharma_pos_test_central`
   (grant it, then `php vendor/bin/pest -c phpunit.mysql.xml`).
-  Rider app: `flutter test` → 6 passing.
+  Rider app: `flutter test` → 9 passing.
 - **Next: plan 2** (superadmin console and platform database), then plans 3–7 as
   listed in the design (plans and modules, billing and invoicing, notifications,
   platform settings, customer apps per pharmacy).

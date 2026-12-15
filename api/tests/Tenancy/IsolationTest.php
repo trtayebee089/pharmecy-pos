@@ -6,6 +6,8 @@ use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\PermissionRegistrar;
 
 /*
  * Two real pharmacy databases (no RefreshDatabase): proves rows, cache and files
@@ -89,4 +91,33 @@ it('restores the previous pharmacy after run() throws', function () {
 
     expect($ctx->current()?->is($this->a))->toBeTrue()
         ->and(tenant()?->code)->toBe('iso-a');
+});
+
+it('keeps the permission cache apart on a shared cache store', function () {
+    config(['cache.default' => 'database']);
+    $ctx = app(TenantContext::class);
+    app(PermissionRegistrar::class); // built before any pharmacy, as Gate::before does at boot
+    $ctx->run($this->a, function () {
+        Permission::create(['name' => 'only-a', 'guard_name' => 'web']);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+        expect(app(PermissionRegistrar::class)->getPermissions()->pluck('name')->all())->toContain('only-a');
+    });
+
+    $names = $ctx->run($this->b, fn () => app(PermissionRegistrar::class)->getPermissions()->pluck('name')->all());
+
+    expect($names)->not->toContain('only-a');
+});
+
+it('sends each pharmacy\'s mail through its own SMTP settings within one process', function () {
+    $ctx = app(TenantContext::class);
+    foreach (['a' => $this->a, 'b' => $this->b] as $k => $t) {
+        $ctx->run($t, fn () => app(Integrations::class)->save('mail', ['enabled' => true, 'host' => "smtp-{$k}.test", 'fromAddress' => "{$k}@pharmacy.test"]));
+    }
+
+    $hostA = $ctx->run($this->a, fn () => [app('mail.manager'), config('mail.mailers.smtp.host')][1]);
+    $hostB = $ctx->run($this->b, fn () => [app('mail.manager'), config('mail.mailers.smtp.host'), config('mail.from.address')]);
+
+    expect($hostA)->toBe('smtp-a.test')
+        ->and($hostB[1])->toBe('smtp-b.test')
+        ->and($hostB[2])->toBe('b@pharmacy.test');
 });

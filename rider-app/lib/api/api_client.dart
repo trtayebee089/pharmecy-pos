@@ -74,6 +74,14 @@ class ApiClient {
     Object? body,
     Map<String, String>? query,
   }) async {
+    // A session saved before pharmacy codes existed cannot reach its pharmacy
+    // at the shared link: end it so the rider signs in again.
+    final heldToken = token;
+    if (heldToken != null && heldToken.isNotEmpty && (tenant == null || tenant!.isEmpty)) {
+      onUnauthorized?.call();
+      throw ApiException('Please sign in again.', statusCode: 401);
+    }
+
     var uri = Uri.parse('${ApiConfig.riderBase}/$path');
     if (query != null && query.isNotEmpty) {
       uri = uri.replace(queryParameters: query);
@@ -122,6 +130,15 @@ class ApiClient {
         return ApiResult(decoded['data'], _string(decoded['message']));
       }
       return ApiResult(decoded, null);
+    }
+
+    // The pharmacy behind this session is gone or no longer on the platform:
+    // the session is over, as with a 401.
+    final code = decoded is Map ? _string(decoded['code']) : null;
+    if ((code == 'tenant_not_found' || code == 'tenant_cancelled') &&
+        sentToken != null && sentToken.isNotEmpty && sentToken == token) {
+      onUnauthorized?.call();
+      throw ApiException(_messageFrom(decoded) ?? 'Please sign in.', statusCode: status);
     }
 
     if (status == 401) {

@@ -7,6 +7,7 @@ use App\Models\Central\TenantLogin;
 use App\Models\Rider;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -54,19 +55,28 @@ class LoginDirectory
         }
     }
 
+    /**
+     * Makes the directory hold exactly this subject's current logins. Updated in place in one
+     * central transaction: a login never disappears in between, and a clash on the unique
+     * login rolls the whole change back, leaving the previous rows.
+     */
     public function sync(User|Rider $subject): void
     {
         $tenant = tenant();
         if (! $tenant) {
             return;
         }
-        $this->forget($subject);
-        foreach ($this->loginsOf($subject) as $login) {
-            TenantLogin::create([
-                'login' => $login, 'tenant_id' => $tenant->id, 'kind' => $this->kind($subject),
-                'subject_id' => $subject->getKey(), 'active' => $this->isActive($subject),
-            ]);
-        }
+        $owner = ['tenant_id' => $tenant->id, 'kind' => $this->kind($subject), 'subject_id' => $subject->getKey()];
+        $logins = array_values($this->loginsOf($subject));
+        $active = $this->isActive($subject);
+
+        DB::connection('central')->transaction(function () use ($owner, $logins, $active) {
+            TenantLogin::where($owner)->when($logins, fn ($q) => $q->whereNotIn('login', $logins))->delete();
+            foreach ($logins as $login) {
+                $row = TenantLogin::where($owner)->where('login', $login)->first();
+                $row ? $row->update(['active' => $active]) : TenantLogin::create($owner + ['login' => $login, 'active' => $active]);
+            }
+        });
     }
 
     public function forget(User|Rider $subject): void

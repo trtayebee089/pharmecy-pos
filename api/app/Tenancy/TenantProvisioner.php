@@ -4,6 +4,7 @@ namespace App\Tenancy;
 
 use App\Models\Central\Domain;
 use App\Models\Central\Tenant;
+use App\Models\Central\TenantLogin;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Integrations;
@@ -20,7 +21,10 @@ use Throwable;
  */
 class TenantProvisioner
 {
-    public function __construct(private TenantDatabases $databases, private TenantContext $context) {}
+    /** Only a pharmacy that is new or whose setup failed may be (re)provisioned; never a running one. */
+    public const PROVISIONABLE = ['provisioning', 'provisioning_failed'];
+
+    public function __construct(private TenantDatabases $databases, private TenantContext $context, private LoginDirectory $directory) {}
 
     /**
      * @param  array{name: string, email?: ?string, phone?: ?string}  $owner
@@ -31,6 +35,10 @@ class TenantProvisioner
         if (blank($owner['email'] ?? null) && blank($owner['phone'] ?? null)) {
             throw new InvalidArgumentException('The owner needs an email or a phone number.');
         }
+        if (! in_array($tenant->status ?? 'provisioning', self::PROVISIONABLE, true)) {
+            throw new InvalidArgumentException("Pharmacy '{$tenant->code}' is already set up ({$tenant->status}).");
+        }
+        $retry = $tenant->status === 'provisioning_failed';
 
         $tenant->update([
             'status' => 'provisioning', 'provisioning_error' => null,
@@ -45,6 +53,12 @@ class TenantProvisioner
         );
 
         try {
+            $this->assertOwnerAvailable($owner);
+            // This pharmacy's own failed attempt may have left its database behind: start it again from
+            // empty. Any other existing database with that name is never touched (create() refuses it).
+            if ($retry && $this->databases->exists($tenant->database)) {
+                $this->databases->drop($tenant->database);
+            }
             $this->databases->create($tenant->database);
             $password = Str::password(12, symbols: false);
             $this->context->run($tenant, function () use ($tenant, $owner, $password) {
@@ -64,6 +78,8 @@ class TenantProvisioner
                 app(Integrations::class)->save('storefront', ['siteName' => $tenant->name]);
             });
         } catch (Throwable $e) {
+            // The owner's phone/email must not stay claimed by a pharmacy that does not work.
+            TenantLogin::where('tenant_id', $tenant->id)->delete();
             $tenant->update(['status' => 'provisioning_failed', 'provisioning_error' => $e->getMessage()]);
             throw $e;
         }
@@ -71,5 +87,15 @@ class TenantProvisioner
         $tenant->update(['status' => $tenant->trial_ends_at ? 'trial' : 'active']);
 
         return $password;
+    }
+
+    /** Checked before any database exists, so a clash costs nothing. */
+    private function assertOwnerAvailable(array $owner): void
+    {
+        foreach (['email', 'phone'] as $field) {
+            if (filled($owner[$field] ?? null) && $this->directory->find((string) $owner[$field])) {
+                throw new InvalidArgumentException(LoginDirectory::CLASH);
+            }
+        }
     }
 }

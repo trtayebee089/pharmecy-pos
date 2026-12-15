@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\Present;
 use App\Tenancy\LoginDirectory;
 use App\Tenancy\TenantContext;
+use App\Tenancy\TenantRateLimiter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -41,7 +42,8 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'max:200'],
             'device_name' => ['nullable', 'string', 'max:60'],
         ]);
-        $throttleKey = 'login|'.($directory->normalize($data['login']) ?? Str::lower(trim($data['login']))).'|'.$request->ip();
+        // Platform-wide: the same key before and after the pharmacy is selected.
+        $throttleKey = TenantRateLimiter::CENTRAL.'login|'.($directory->normalize($data['login']) ?? Str::lower(trim($data['login']))).'|'.$request->ip();
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
             throw ValidationException::withMessages([
                 'login' => 'Too many login attempts. Try again in '.RateLimiter::availableIn($throttleKey).' seconds.',

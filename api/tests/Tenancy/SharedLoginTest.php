@@ -70,9 +70,12 @@ it('gives the same answer for an unknown login and a wrong password', function (
 });
 
 it('locks a login out after five failed attempts', function () {
+    // Each production request starts with no pharmacy selected; end it between requests here too.
     foreach (range(1, 5) as $_) {
-        $this->postJson(LOGIN, ['login' => 'owner@alpha.test', 'password' => 'bad']);
+        app(TenantContext::class)->end();
+        $this->postJson(LOGIN, ['login' => 'owner@alpha.test', 'password' => 'bad'])->assertUnprocessable();
     }
+    app(TenantContext::class)->end();
 
     $this->postJson(LOGIN, ['login' => 'owner@alpha.test', 'password' => 'secret123'])->assertStatus(429);
 });

@@ -4,8 +4,10 @@ namespace App\Tenancy;
 
 use App\Models\Central\Tenant;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Spatie\Permission\PermissionRegistrar;
 
 /**
  * The pharmacy this request, job or command works for. Points the default
@@ -20,7 +22,7 @@ class TenantContext
 
     private ?Tenant $current = null;
 
-    /** @var array{prefix: string, local: string, public: string, publicUrl: ?string} */
+    /** @var array{prefix: string, local: string, public: string, publicUrl: ?string, mail: array<string, mixed>} */
     private array $original;
 
     public function __construct(private TenantDatabases $databases)
@@ -30,6 +32,7 @@ class TenantContext
             'local' => (string) config('filesystems.disks.local.root'),
             'public' => (string) config('filesystems.disks.public.root'),
             'publicUrl' => config('filesystems.disks.public.url'),
+            'mail' => (array) config('mail'),
         ];
     }
 
@@ -98,10 +101,29 @@ class TenantContext
         URL::useOrigin($host ? "{$scheme}://{$host}" : null);
     }
 
-    /** Scoped services (Integrations, Pricing, LoyaltySettings…) cache one pharmacy's settings in memory. */
+    /**
+     * Everything that holds one pharmacy's state for the life of the process. Scoped services
+     * (Integrations, Pricing, LoyaltySettings…) cache its settings; the permission registrar
+     * keeps the cache store it was built with and the loaded permissions; the mail manager
+     * keeps the SMTP settings applied when it was first used. Add new ones here.
+     */
     private function forgetPharmacyState(): void
     {
         app()->forgetScopedInstances();
+
+        if (app()->resolved(PermissionRegistrar::class)) {
+            $permissions = app(PermissionRegistrar::class);
+            $permissions->initializeCache(); // the store under the new cache prefix
+            $permissions->clearPermissionsCollection();
+        }
+
+        // Back to the .env mail settings; the next mail re-applies this pharmacy's SMTP (AppServiceProvider).
+        config(['mail' => $this->original['mail']]);
+        if (app()->resolved('mail.manager')) {
+            app()->forgetInstance('mail.manager');
+            app()->forgetInstance('mailer');
+            Mail::clearResolvedInstance('mail.manager');
+        }
     }
 
     private function databaseFor(Tenant $tenant): string
