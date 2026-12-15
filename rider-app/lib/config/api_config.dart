@@ -15,7 +15,7 @@ class ApiConfig {
 
   static const String _rawBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://app.hivelabsbd.com/api',
+    defaultValue: 'https://pharnix-api.hivelabsbd.com/api',
   );
 
   /// The `/api` root without a trailing slash.
