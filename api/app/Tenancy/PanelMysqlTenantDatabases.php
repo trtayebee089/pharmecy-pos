@@ -9,7 +9,7 @@ use RuntimeException;
 /**
  * Shared hosting (TENANCY_DATABASES=panel): the database user may not CREATE or DROP
  * databases, so each pharmacy's database is made in the hosting panel first. Setup
- * then only checks it is there and empty; when it is missing, setup stops and names
+ * then only checks it is there and empty, through the pharmacy's own database user; when it is missing, setup stops and names
  * it, and running the same command again continues. A retry empties the pharmacy's
  * own database (tables only) instead of dropping it, and never touches a database
  * outside the pharmacy prefix.
@@ -20,8 +20,7 @@ class PanelMysqlTenantDatabases extends MysqlTenantDatabases
     {
         $this->guard($name);
         if (! $this->exists($name)) {
-            $user = config("database.connections.{$this->connection}.username");
-            throw new RuntimeException("Create the MySQL database {$name} in the hosting panel, give the user {$user} ALL PRIVILEGES on it, then run the same command again.");
+            throw new RuntimeException("Create the MySQL database {$name} with its own user in the hosting panel, then run the same command again with --db-user=<that user> (it asks for the password).");
         }
         if ($this->tables($name) !== []) {
             throw new RuntimeException("The database {$name} is not empty; use an empty database for a new pharmacy.");

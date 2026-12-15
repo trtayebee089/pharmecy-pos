@@ -18,7 +18,10 @@ class Tenant extends Model
 
     protected $guarded = ['id'];
 
-    protected $casts = ['trial_ends_at' => 'datetime'];
+    /** The pharmacy's own database login (shared hosting) is encrypted with the app key and never serialised. */
+    protected $casts = ['trial_ends_at' => 'datetime', 'db_password' => 'encrypted'];
+
+    protected $hidden = ['db_password'];
 
     public function domains(): HasMany
     {

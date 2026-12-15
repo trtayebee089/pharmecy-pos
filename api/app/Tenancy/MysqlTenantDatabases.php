@@ -11,6 +11,21 @@ class MysqlTenantDatabases extends TenantDatabases
     /** The connection whose user creates and inspects pharmacy databases. */
     public function __construct(protected string $connection = 'central') {}
 
+    /** A pharmacy with its own MySQL user (shared hosting) is created and checked through that user. */
+    public function as(?string $username, ?string $password): static
+    {
+        if (blank($username)) {
+            return $this;
+        }
+        config(['database.connections.tenant_login' => [
+            ...(array) config("database.connections.{$this->connection}"),
+            'database' => 'information_schema', 'username' => $username, 'password' => (string) $password,
+        ]]);
+        DB::purge('tenant_login');
+
+        return new static('tenant_login');
+    }
+
     public function create(string $name): void
     {
         $this->guard($name);

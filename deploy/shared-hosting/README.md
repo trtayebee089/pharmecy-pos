@@ -44,14 +44,14 @@ bash deploy/shared-hosting/deploy.sh
 ## A new pharmacy
 
 ```bash
-ssh hive-hosting
+ssh -t pharma-hostinger
 cd ~/pharnix/current/api
-php artisan tenants:create acme "Acme Pharmacy" --owner-name="Owner" --owner-email=owner@acme.test
+/opt/alt/php84/usr/bin/php artisan tenants:create acme "Acme Pharmacy" --owner-name="Owner" --owner-email=owner@acme.test
 ```
 
 1. The first run stops and names the database to make, for example `u123456789_ph_4`.
-2. Create that database in the panel, and give `<account>_pharnix` ALL PRIVILEGES on it.
-3. Run the same command again. It finishes and prints the owner's temporary password.
+2. In the panel (Databases → Add database → Hostinger MySQL), create that database with its own user. Hostinger gives every database its own user, so name it after the database (`ph_4` → `u123456789_ph_4`).
+3. Run the same command again with `--db-user=u123456789_ph_4`. It asks for that user's password at a hidden prompt and stores it encrypted with the app key. It finishes and prints the owner's temporary password.
 
 A retry only ever empties that pharmacy's own database. It never drops a database, and never touches one outside the `<account>_ph_` prefix.
 

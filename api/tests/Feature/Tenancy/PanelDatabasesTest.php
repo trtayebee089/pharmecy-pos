@@ -36,7 +36,7 @@ afterEach(function () {
 
 it('names the database to create in the panel when it is missing', function () {
     expect(fn () => $this->dbs->create('redpharma_no_such_db'))
-        ->toThrow(RuntimeException::class, 'Create the MySQL database redpharma_no_such_db in the hosting panel');
+        ->toThrow(RuntimeException::class, 'Create the MySQL database redpharma_no_such_db with its own user in the hosting panel');
 });
 
 it('uses a database made in the panel and empties it for a retry instead of dropping it', function () {
@@ -64,4 +64,19 @@ it('is chosen on MySQL when TENANCY_DATABASES is panel', function () {
     app()->forgetInstance(TenantDatabases::class);
 
     expect(app(TenantDatabases::class))->toBeInstanceOf(PanelMysqlTenantDatabases::class);
+});
+
+it('checks a pharmacy database through that pharmacy\'s own login', function () {
+    $own = $this->dbs->as(env('DB_USERNAME'), env('DB_PASSWORD'));
+
+    expect($own)->not->toBe($this->dbs)
+        ->and($own->exists(PANEL_DB))->toBeTrue()
+        ->and(config('database.connections.tenant_login.username'))->toBe(env('DB_USERNAME'))
+        ->and($this->dbs->as(null, null))->toBe($this->dbs);
+    $own->create(PANEL_DB); // empty and reachable with that login
+});
+
+it('tells which user to pass when the panel database is missing', function () {
+    expect(fn () => $this->dbs->create('redpharma_no_such_db'))
+        ->toThrow(RuntimeException::class, '--db-user');
 });
