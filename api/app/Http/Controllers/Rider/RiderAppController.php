@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Rider;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Central\Tenant;
 use App\Models\OnlineOrder;
 use App\Models\Rider;
 use App\Services\Integrations;
 use App\Services\OnlineOrders;
 use App\Services\RiderTracking;
+use App\Tenancy\LoginDirectory;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -23,13 +26,25 @@ class RiderAppController extends Controller
 {
     public function __construct(private RiderTracking $tracking, private OnlineOrders $orders) {}
 
-    public function login(Request $request): JsonResponse
+    public function login(Request $request, LoginDirectory $directory, TenantContext $context): JsonResponse
     {
         $d = $request->validate(['phone' => ['required', 'string', 'max:20'], 'password' => ['required', 'string', 'max:200'], 'device_name' => ['nullable', 'string', 'max:60']]);
+        // The platform directory says which pharmacy this phone rides for; the password is checked there.
+        $entry = $directory->find($d['phone']);
+        $hostTenant = $context->current();
+        if (! $entry || $entry->kind !== 'rider' || ! $entry->tenant || ($hostTenant && $hostTenant->id !== $entry->tenant_id)
+            || ! in_array($entry->tenant->status, [...Tenant::RUNNABLE, 'suspended'], true)) {
+            throw ValidationException::withMessages(['phone' => RiderTracking::WRONG]);
+        }
+        $context->initialize($entry->tenant);
         $rider = $this->tracking->login($d['phone'], $d['password']);
         AuditLog::record(null, 'rider.login', 'rider', $rider->id, ['device' => $d['device_name'] ?? null], $request);
 
-        return $this->ok(['token' => $this->tracking->token($rider, $d['device_name'] ?? 'rider-app'), 'rider' => $this->profile($rider)], 'Signed in.');
+        return $this->ok([
+            'token' => $this->tracking->token($rider, $d['device_name'] ?? 'rider-app'),
+            'tenant' => ['code' => $entry->tenant->code, 'name' => $entry->tenant->name],
+            'rider' => $this->profile($rider),
+        ], 'Signed in.');
     }
 
     public function logout(Request $request): JsonResponse

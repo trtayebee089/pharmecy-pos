@@ -1,5 +1,7 @@
 class ApiEndpoints {
-  static const String baseUrl = 'https://api.redpharmabd.com/api';
+  /// The pharmacy's own API host, given per white-label build:
+  /// `flutter build appbundle --dart-define=API_BASE_URL=https://<code>.hivelabsbd.com/api`.
+  static const String baseUrl = String.fromEnvironment('API_BASE_URL');
 
   // public routes
   static const String rewardPointTiers = '$baseUrl/reward-point-tiers';

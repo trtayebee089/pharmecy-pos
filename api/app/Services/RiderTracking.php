@@ -31,6 +31,8 @@ use Throwable;
  */
 class RiderTracking
 {
+    public const WRONG = 'The phone number or password is incorrect.';
+
     public const TOKEN_DAYS = 30;
 
     public const ETA_REFRESH_SECONDS = 60;
@@ -48,7 +50,7 @@ class RiderTracking
         $rider = Rider::whereIn('phone', array_unique([trim($phone), $normalized]))->first()
             ?? Rider::all(['id', 'phone'])->first(fn ($r) => CustomerController::normalizePhone((string) $r->phone) === $normalized)?->fresh();
         if (! $rider || ! $rider->password || ! Hash::check($password, $rider->password)) {
-            throw ValidationException::withMessages(['phone' => 'The phone number or password is incorrect.']);
+            throw ValidationException::withMessages(['phone' => self::WRONG]);
         }
         if ($rider->status !== 'active') {
             throw ValidationException::withMessages(['phone' => 'Your rider account is not active. Please contact the pharmacy.']);

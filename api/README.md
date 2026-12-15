@@ -113,6 +113,68 @@ or `POST orders/{id}/courier/refresh`; "delivered" closes the order and books th
 **Rate limits** are named limiters (`AppServiceProvider`): `customer-api` 180/min, `customer-auth` 20, `checkout` 10,
 `order-tracking` 30, `feeds` 30, `staff-login` 20, `integration-tests` 10, each counted separately.
 
+## Tenancy (one database per pharmacy)
+
+Every pharmacy is a tenant with its own database. The platform's own tables live
+in the **central** database: `tenants`, `domains`, `tenant_logins` (the sign-in
+directory), plus cache, jobs and failed jobs. Migrations are split the same way:
+`database/migrations/central` and `database/migrations/tenant`.
+
+**How a request finds its pharmacy** (`App\Http\Middleware\IdentifyTenant`):
+
+- On the shared link (`TENANCY_APP_HOST`, e.g. `app.hivelabsbd.com`), the POS and
+  the rider app send the pharmacy code as the `X-Tenant` header. Before sign-in
+  only `POST api/pos/v1/auth/login` and `POST api/rider/v1/login` pass without one.
+- On any other host (`<code>.hivelabsbd.com` or a pharmacy's own domain), the
+  host is looked up in `domains`.
+- Unknown pharmacy → 404 `tenant_not_found`; cancelled → 403 `tenant_cancelled`;
+  still provisioning or failed → 503 `tenant_not_ready`.
+
+**Sign-in.** Staff and riders sign in with phone or email only. The login must be
+unique on the whole platform (`tenant_logins`, kept in step by an observer on
+`User` and `Rider`). The answer carries a bearer token (`staff` ability, 12 hours)
+and `tenant: {code, name}`. A token from one pharmacy is refused (401) by every
+other pharmacy.
+
+**Isolation inside a request.** `TenantContext` switches the `tenant` connection,
+prefixes cache keys (`t{id}_`) and rate-limit keys (`t{id}:`), points the `local`
+and `public` disks at `storage/app/tenants/{id}`, and sets the URL origin to the
+pharmacy's primary domain. Queued jobs carry `tenant_id` and run inside their
+pharmacy.
+
+Env keys (see `.env.example`): `DB_CONNECTION=tenant`, `TENANT_DB_DRIVER`,
+`CENTRAL_DB_CONNECTION`, `CENTRAL_DB_DATABASE`, `TENANCY_APP_HOST`,
+`TENANCY_ADMIN_HOST`, `TENANCY_BASE_DOMAIN`, `TENANCY_DB_PREFIX` (default `ph_`).
+On MySQL the API's database user needs `CREATE` and `DROP` on `ph_%` databases to
+provision pharmacies.
+
+```bash
+# Central tables. ALWAYS pass --path: without it the tenant migrations would run into the central database.
+php artisan migrate --database=central --path=database/migrations/central
+
+# New pharmacy: domain <code>.<base domain>, database ph_<id>, migrations, seed, MAIN branch, owner account.
+# Prints the owner's temporary password once (they must change it at first sign-in).
+php artisan tenants:create acme "Acme Pharmacy" --owner-name="Owner" --owner-email=owner@acme.test --trial-days=14
+
+php artisan tenants:migrate                       # tenant migrations in every pharmacy (stops at the first failure)
+php artisan tenants:run loyalty:expire            # any command in every runnable pharmacy (keeps going, lists failures)
+php artisan tenants:run storefront:popularity --tenant=acme
+```
+
+The scheduler already runs `loyalty:expire` (daily 00:15) and
+`storefront:popularity` (hourly) through `tenants:run`.
+
+**Local development.** Set `TENANCY_APP_HOST=localhost` so `http://localhost:8000`
+acts as the shared link, create one or two pharmacies with `tenants:create`, and
+sign in to the POS with the owner's email. On SQLite, pharmacy databases are files
+in `storage/tenants/` (ignored by git).
+
+**Tests.** `tests/Feature` runs in one in-memory pharmacy (`test`, header
+`X-Tenant: test`). `tests/Tenancy` provisions real per-pharmacy SQLite files to
+prove isolation (`php vendor/bin/pest --testsuite=Tenancy`). The MySQL suite
+(`-c phpunit.mysql.xml`) also needs a `redpharma_pos_test_central` database the
+test user can use.
+
 ## Local development (Windows)
 
 Herd's PHP 8.4 is used with a cleaned php.ini kept outside the repo

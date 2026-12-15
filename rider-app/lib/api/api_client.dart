@@ -40,7 +40,7 @@ class ApiResult {
   final String? message;
 }
 
-/// Thin JSON client for `/api/rider/v1` with the bearer token.
+/// Thin JSON client for `/api/rider/v1` with the bearer token and pharmacy code.
 ///
 /// Any 401 on an authenticated call fires [onUnauthorized] once per token so
 /// the app can drop the session and go back to the login screen.
@@ -50,6 +50,10 @@ class ApiClient {
   final http.Client _client;
 
   String? token;
+
+  /// The pharmacy code from the sign-in, sent as `X-Tenant` on every call
+  /// (one shared link serves every pharmacy).
+  String? tenant;
 
   void Function()? onUnauthorized;
 
@@ -70,6 +74,14 @@ class ApiClient {
     Object? body,
     Map<String, String>? query,
   }) async {
+    // A session saved before pharmacy codes existed cannot reach its pharmacy
+    // at the shared link: end it so the rider signs in again.
+    final heldToken = token;
+    if (heldToken != null && heldToken.isNotEmpty && (tenant == null || tenant!.isEmpty)) {
+      onUnauthorized?.call();
+      throw ApiException('Please sign in again.', statusCode: 401);
+    }
+
     var uri = Uri.parse('${ApiConfig.riderBase}/$path');
     if (query != null && query.isNotEmpty) {
       uri = uri.replace(queryParameters: query);
@@ -80,6 +92,10 @@ class ApiClient {
     final sentToken = token;
     if (sentToken != null && sentToken.isNotEmpty) {
       request.headers['Authorization'] = 'Bearer $sentToken';
+    }
+    final sentTenant = tenant;
+    if (sentTenant != null && sentTenant.isNotEmpty) {
+      request.headers['X-Tenant'] = sentTenant;
     }
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
@@ -114,6 +130,15 @@ class ApiClient {
         return ApiResult(decoded['data'], _string(decoded['message']));
       }
       return ApiResult(decoded, null);
+    }
+
+    // The pharmacy behind this session is gone or no longer on the platform:
+    // the session is over, as with a 401.
+    final code = decoded is Map ? _string(decoded['code']) : null;
+    if ((code == 'tenant_not_found' || code == 'tenant_cancelled') &&
+        sentToken != null && sentToken.isNotEmpty && sentToken == token) {
+      onUnauthorized?.call();
+      throw ApiException(_messageFrom(decoded) ?? 'Please sign in.', statusCode: status);
     }
 
     if (status == 401) {
