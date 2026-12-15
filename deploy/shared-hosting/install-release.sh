@@ -14,8 +14,9 @@ ln -sfn "$BASE/shared/storage" "$REL/api/storage"
 if [ ! -f "$BASE/shared/.env" ]; then
   cp "$REL/api/.env.production.example" "$BASE/shared/.env"
   chmod 600 "$BASE/shared/.env"
-  ln -sfn "$BASE/shared/.env" "$REL/api/.env"
-  (cd "$REL/api" && "$PHP" artisan key:generate --force >/dev/null)
+  # The app key is generated here on the server and written straight into the shared file.
+  KEY="$(cd "$REL/api" && "$PHP" artisan key:generate --show --no-ansi)"
+  sed -i "s|^APP_KEY=.*|APP_KEY=$KEY|" "$BASE/shared/.env"
   echo
   echo "FIRST DEPLOY: replace every <account> and CHANGE_ME in $BASE/shared/.env (database names,"
   echo "user, password), then run the same deploy command again. Nothing is live yet."
