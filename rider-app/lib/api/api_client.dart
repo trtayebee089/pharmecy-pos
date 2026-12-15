@@ -40,7 +40,7 @@ class ApiResult {
   final String? message;
 }
 
-/// Thin JSON client for `/api/rider/v1` with the bearer token.
+/// Thin JSON client for `/api/rider/v1` with the bearer token and pharmacy code.
 ///
 /// Any 401 on an authenticated call fires [onUnauthorized] once per token so
 /// the app can drop the session and go back to the login screen.
@@ -50,6 +50,10 @@ class ApiClient {
   final http.Client _client;
 
   String? token;
+
+  /// The pharmacy code from the sign-in, sent as `X-Tenant` on every call
+  /// (one shared link serves every pharmacy).
+  String? tenant;
 
   void Function()? onUnauthorized;
 
@@ -80,6 +84,10 @@ class ApiClient {
     final sentToken = token;
     if (sentToken != null && sentToken.isNotEmpty) {
       request.headers['Authorization'] = 'Bearer $sentToken';
+    }
+    final sentTenant = tenant;
+    if (sentTenant != null && sentTenant.isNotEmpty) {
+      request.headers['X-Tenant'] = sentTenant;
     }
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';

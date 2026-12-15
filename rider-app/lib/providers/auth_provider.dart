@@ -24,6 +24,7 @@ class AuthProvider extends ChangeNotifier {
   final LocationReporter _reporter;
 
   static const String _tokenKey = 'rider_token';
+  static const String _tenantKey = 'rider_tenant';
   static const String _profileKey = 'rider_profile';
 
   AuthStatus _status = AuthStatus.unknown;
@@ -50,6 +51,7 @@ class AuthProvider extends ChangeNotifier {
       return;
     }
     _api.token = token;
+    _api.tenant = prefs.getString(_tenantKey);
     final cached = prefs.getString(_profileKey);
     if (cached != null) {
       try {
@@ -80,12 +82,15 @@ class AuthProvider extends ChangeNotifier {
     final data = asMap(result.data);
     final token = asString(data?['token']);
     final rider = asMap(data?['rider']);
-    if (token == null || rider == null) {
+    final tenant = asString(asMap(data?['tenant'])?['code']);
+    if (token == null || rider == null || tenant == null) {
       throw ApiException('Unexpected answer from the server. Try again.');
     }
     _api.token = token;
+    _api.tenant = tenant;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_tokenKey, token);
+    await prefs.setString(_tenantKey, tenant);
     await _setProfile(RiderProfile.fromJson(rider));
     _status = AuthStatus.signedIn;
     notifyListeners();
@@ -175,6 +180,7 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> _clearSession() async {
     _api.token = null;
+    _api.tenant = null;
     _profile = null;
     _status = AuthStatus.signedOut;
     if (_reporter.isReporting) {
@@ -183,6 +189,7 @@ class AuthProvider extends ChangeNotifier {
     await _reporter.clearBuffer();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
+    await prefs.remove(_tenantKey);
     await prefs.remove(_profileKey);
     onSignedOut?.call();
     navigatorKey.currentState?.popUntil((route) => route.isFirst);

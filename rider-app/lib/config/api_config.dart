@@ -1,7 +1,7 @@
 /// Where the app talks to.
 ///
-/// The customer app (`app/`) uses `https://api.redpharmabd.com/api`; the rider
-/// app uses the same host by default and can be pointed elsewhere at build
+/// Every pharmacy's riders use the one shared link; the sign-in finds their
+/// pharmacy (its code is then sent as `X-Tenant`). Point elsewhere at build
 /// time:
 ///
 /// ```
@@ -15,7 +15,7 @@ class ApiConfig {
 
   static const String _rawBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://api.redpharmabd.com/api',
+    defaultValue: 'https://app.hivelabsbd.com/api',
   );
 
   /// The `/api` root without a trailing slash.
