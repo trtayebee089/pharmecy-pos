@@ -49,7 +49,8 @@ it('provisions a pharmacy with its own seeded database and an owner who must cha
             ->and($owner->warehouses()->count())->toBe(1)
             ->and(app(Integrations::class)->brand())->toBe('Acme Pharmacy');
     });
-    expect(app(LoginDirectory::class)->find('owner@acme.test')?->tenant_id)->toBe($tenant->id);
+    expect(app(LoginDirectory::class)->find('owner@acme.test')?->tenant_id)->toBe($tenant->id)
+        ->and($tenant->domains()->where('is_primary', true)->value('host'))->toBe('acme.'.config('tenancy.base_domain'));
 });
 
 it('starts a trial when the pharmacy has a trial end date', function () {

@@ -4,6 +4,7 @@ use App\Http\Middleware\EnsureCustomer;
 use App\Http\Middleware\EnsureRider;
 use App\Http\Middleware\EnsureStaff;
 use App\Http\Middleware\Idempotent;
+use App\Http\Middleware\IdentifyTenant;
 use App\Http\Middleware\PasswordFresh;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -20,6 +21,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Sanctum SPA: requests from SANCTUM_STATEFUL_DOMAINS get session + CSRF.
         $middleware->statefulApi();
+        // Every API request works for one pharmacy, chosen before sessions and auth run.
+        $middleware->prependToGroup('api', IdentifyTenant::class);
         $middleware->alias([
             'idempotent' => Idempotent::class, 'password.fresh' => PasswordFresh::class,
             'staff' => EnsureStaff::class, 'customer' => EnsureCustomer::class, 'rider' => EnsureRider::class,

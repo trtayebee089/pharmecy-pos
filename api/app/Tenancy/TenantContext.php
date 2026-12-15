@@ -5,6 +5,7 @@ namespace App\Tenancy;
 use App\Models\Central\Tenant;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 
 /**
  * The pharmacy this request, job or command works for. Points the default
@@ -46,8 +47,12 @@ class TenantContext
             storage_path("app/public/tenants/{$tenant->id}"),
             rtrim((string) config('app.url'), '/')."/storage/tenants/{$tenant->id}",
         );
+        $this->useRootUrl($tenant);
+        $switched = $this->current?->id !== $tenant->id;
         $this->current = $tenant;
-        $this->forgetPharmacyState();
+        if ($switched) {
+            $this->forgetPharmacyState();
+        }
     }
 
     public function end(): void
@@ -55,8 +60,12 @@ class TenantContext
         $this->useDatabase(self::NO_PHARMACY);
         $this->useCachePrefix($this->original['prefix']);
         $this->useDisks($this->original['local'], $this->original['public'], $this->original['publicUrl']);
+        URL::useOrigin(null);
+        $switched = $this->current !== null;
         $this->current = null;
-        $this->forgetPharmacyState();
+        if ($switched) {
+            $this->forgetPharmacyState();
+        }
     }
 
     /**
@@ -76,6 +85,17 @@ class TenantContext
         } finally {
             $previous ? $this->initialize($previous) : $this->end();
         }
+    }
+
+    /**
+     * Links, signed file URLs and payment/courier callbacks point at the pharmacy's own host,
+     * which identifies it without an X-Tenant header (browsers and outside services send none).
+     */
+    private function useRootUrl(Tenant $tenant): void
+    {
+        $host = $tenant->domains()->orderByDesc('is_primary')->orderBy('id')->value('host');
+        $scheme = parse_url((string) config('app.url'), PHP_URL_SCHEME) ?: 'https';
+        URL::useOrigin($host ? "{$scheme}://{$host}" : null);
     }
 
     /** Scoped services (Integrations, Pricing, LoyaltySettings…) cache one pharmacy's settings in memory. */

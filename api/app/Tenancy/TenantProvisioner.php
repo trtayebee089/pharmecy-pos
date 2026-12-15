@@ -2,6 +2,7 @@
 
 namespace App\Tenancy;
 
+use App\Models\Central\Domain;
 use App\Models\Central\Tenant;
 use App\Models\User;
 use App\Models\Warehouse;
@@ -36,6 +37,12 @@ class TenantProvisioner
             'database' => config('tenancy.db_prefix').$tenant->id,
             'owner_name' => $owner['name'], 'owner_email' => $owner['email'] ?? null, 'owner_phone' => $owner['phone'] ?? null,
         ]);
+
+        // Its own host identifies it for links, file URLs, payment callbacks and courier webhooks.
+        Domain::firstOrCreate(
+            ['host' => $tenant->code.'.'.config('tenancy.base_domain')],
+            ['tenant_id' => $tenant->id, 'is_primary' => true],
+        );
 
         try {
             $this->databases->create($tenant->database);
