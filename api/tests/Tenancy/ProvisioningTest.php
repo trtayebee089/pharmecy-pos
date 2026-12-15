@@ -4,6 +4,7 @@ use App\Models\Central\Tenant;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Integrations;
+use App\Tenancy\LoginDirectory;
 use App\Tenancy\TenantContext;
 use App\Tenancy\TenantDatabases;
 use App\Tenancy\TenantProvisioner;
@@ -48,6 +49,7 @@ it('provisions a pharmacy with its own seeded database and an owner who must cha
             ->and($owner->warehouses()->count())->toBe(1)
             ->and(app(Integrations::class)->brand())->toBe('Acme Pharmacy');
     });
+    expect(app(LoginDirectory::class)->find('owner@acme.test')?->tenant_id)->toBe($tenant->id);
 });
 
 it('starts a trial when the pharmacy has a trial end date', function () {

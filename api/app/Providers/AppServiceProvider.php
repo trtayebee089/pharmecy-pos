@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\Rider;
 use App\Models\User;
 use App\Services\DocumentNumbers;
 use App\Services\Integrations;
@@ -9,6 +10,7 @@ use App\Services\LoyaltySettings;
 use App\Services\MailSettings;
 use App\Services\Pricing;
 use App\Services\StockLedger;
+use App\Tenancy\DirectoryObserver;
 use App\Tenancy\MysqlTenantDatabases;
 use App\Tenancy\QueueTenancy;
 use App\Tenancy\SqliteTenantDatabases;
@@ -49,6 +51,8 @@ class AppServiceProvider extends ServiceProvider
         // The platform schema runs with --database=central --path=database/migrations/central.
         $this->loadMigrationsFrom(database_path('migrations/tenant'));
         $this->app->make(QueueTenancy::class)->register();
+        User::observe(DirectoryObserver::class);
+        Rider::observe(DirectoryObserver::class);
 
         // Catch silently discarded attributes during development.
         Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());

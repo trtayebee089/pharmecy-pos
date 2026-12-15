@@ -29,14 +29,15 @@ const filtered = computed(() => users.value.filter(u => `${u.name} ${u.username}
 // ---- Create / edit ----
 const open = ref(false)
 const branches = computed(() => (auth.user?.warehouses ?? []).map(w => w.name))
-const form = reactive({ id: undefined as number | undefined, name: '', username: '', email: '', role: 'Cashier', warehouses: [] as string[], password: '' })
+const form = reactive({ id: undefined as number | undefined, name: '', username: '', email: '', phone: '', role: 'Cashier', warehouses: [] as string[], password: '' })
 const formError = ref('')
 const saving = ref(false)
 let idemKey = ''
-function startCreate() { Object.assign(form, { id: undefined, name: '', username: '', email: '', role: 'Cashier', warehouses: branches.value.slice(0, 1), password: '' }); formError.value = ''; idemKey = crypto.randomUUID(); open.value = true }
-function startEdit(u: StaffUser) { Object.assign(form, { id: u.id, name: u.name, username: u.username, email: u.email, role: u.role, warehouses: [...u.warehouses], password: '' }); formError.value = ''; idemKey = crypto.randomUUID(); open.value = true }
+function startCreate() { Object.assign(form, { id: undefined, name: '', username: '', email: '', phone: '', role: 'Cashier', warehouses: branches.value.slice(0, 1), password: '' }); formError.value = ''; idemKey = crypto.randomUUID(); open.value = true }
+function startEdit(u: StaffUser) { Object.assign(form, { id: u.id, name: u.name, username: u.username, email: u.email, phone: u.phone ?? '', role: u.role, warehouses: [...u.warehouses], password: '' }); formError.value = ''; idemKey = crypto.randomUUID(); open.value = true }
 async function save() {
   if (!form.name.trim() || !/^[a-z0-9._-]{3,}$/.test(form.username)) { formError.value = 'Name and a lowercase username (3+ characters) are required.'; return }
+  if (!form.email.trim() && !form.phone.trim()) { formError.value = 'Enter an email or a phone number: staff sign in with one of them.'; return }
   if (!form.warehouses.length) { formError.value = 'Give access to at least one warehouse.'; return }
   if (!form.id && form.password.length < 8) { formError.value = 'Set a temporary password of at least 8 characters.'; return }
   if (['Admin', 'Owner'].includes(form.role) && !isAdmin.value) { formError.value = 'Only an Admin can grant the Admin or Owner role.'; return }
@@ -45,11 +46,11 @@ async function save() {
     const res = await writes.save({ ...form, warehouses: [...form.warehouses], password: form.id ? undefined : form.password }, idemKey)
     if (form.id) {
       const u = users.value.find(x => x.id === form.id)
-      if (u) Object.assign(u, { name: form.name, username: form.username, email: form.email, role: form.role, warehouses: [...form.warehouses] })
+      if (u) Object.assign(u, { name: form.name, username: form.username, email: form.email, phone: form.phone, role: form.role, warehouses: [...form.warehouses] })
       toast.success('User updated', form.name)
     }
     else {
-      users.value.unshift({ id: res.id, name: form.name, username: form.username, email: form.email, role: form.role, warehouses: [...form.warehouses], isActive: true, lastLoginAt: null, mustChangePassword: true })
+      users.value.unshift({ id: res.id, name: form.name, username: form.username, email: form.email, phone: form.phone, role: form.role, warehouses: [...form.warehouses], isActive: true, lastLoginAt: null, mustChangePassword: true })
       toast.success('User created', form.email ? `The temporary password was emailed to ${form.email}.` : `Hand ${form.name} the temporary password; they must change it at first sign-in.`)
     }
     open.value = false
@@ -122,7 +123,7 @@ const roleTone = (r: string) => r === 'Admin' ? 'violet' : r === 'Owner' ? 'bran
           <span class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-brand-300 to-brand-700 text-sm font-bold text-white" :class="!u.isActive && 'grayscale opacity-60'">{{ initials(u.name) }}</span>
           <div class="min-w-48 flex-1">
             <p class="flex items-center gap-2 text-sm font-semibold">{{ u.name }}<UiBadge v-if="u.mustChangePassword" tone="warning">Must change password</UiBadge></p>
-            <p class="text-xs text-slate-500">@{{ u.username }} · {{ u.email }}</p>
+            <p class="text-xs text-slate-500">@{{ u.username }} · {{ [u.email, u.phone].filter(Boolean).join(' · ') }}</p>
           </div>
           <span class="w-24"><UiBadge :tone="roleTone(u.role)">{{ u.role }}</UiBadge></span>
           <span class="w-40 text-xs text-slate-500">{{ u.warehouses.join(', ') }}</span>
@@ -141,7 +142,7 @@ const roleTone = (r: string) => r === 'Admin' ? 'violet' : r === 'Owner' ? 'bran
 
     <UiDrawer v-model="viewOpen" :title="viewing?.name" :description="viewing ? `@${viewing.username}` : ''" width="md">
       <dl v-if="viewing" class="divide-y divide-slate-100 text-sm">
-        <div v-for="[k, v] in [['Email', viewing.email], ['Role', viewing.role], ['Warehouses', viewing.warehouses.join(', ')], ['Status', viewing.isActive ? 'Active' : 'Disabled'], ['Last sign-in', viewing.lastLoginAt ? dateTime(viewing.lastLoginAt) : 'Never'], ['Password', viewing.mustChangePassword ? 'Must be changed at next sign-in' : 'Set by user']]" :key="k" data-stagger class="flex justify-between gap-6 py-3"><dt class="text-slate-500">{{ k }}</dt><dd class="text-right font-medium">{{ v }}</dd></div>
+        <div v-for="[k, v] in [['Email', viewing.email || '—'], ['Phone', viewing.phone || '—'], ['Role', viewing.role], ['Warehouses', viewing.warehouses.join(', ')], ['Status', viewing.isActive ? 'Active' : 'Disabled'], ['Last sign-in', viewing.lastLoginAt ? dateTime(viewing.lastLoginAt) : 'Never'], ['Password', viewing.mustChangePassword ? 'Must be changed at next sign-in' : 'Set by user']]" :key="k" data-stagger class="flex justify-between gap-6 py-3"><dt class="text-slate-500">{{ k }}</dt><dd class="text-right font-medium">{{ v }}</dd></div>
       </dl>
       <template #footer>
         <NuxtLink to="/admin/roles"><UiButton :icon="ShieldCheck">Role permissions</UiButton></NuxtLink>
@@ -153,7 +154,8 @@ const roleTone = (r: string) => r === 'Admin' ? 'violet' : r === 'Owner' ? 'bran
       <div class="grid gap-4 sm:grid-cols-2">
         <UiInput v-model="form.name" label="Full name" />
         <UiInput v-model="form.username" label="Username" placeholder="lowercase, no spaces" />
-        <div class="sm:col-span-2"><UiInput v-model="form.email" label="Email" type="email" /></div>
+        <UiInput v-model="form.email" label="Email" type="email" hint="Signs in with email or phone" />
+        <UiInput v-model="form.phone" label="Phone" type="tel" placeholder="01XXXXXXXXX" />
         <UiSelect v-model="form.role" label="Role" :options="roles.map(r => ({ value: r, label: r }))" hint="Admin and Owner roles can only be granted by an Admin" />
         <div>
           <p class="mb-1.5 text-[13px] font-medium text-slate-700">Warehouses</p>
