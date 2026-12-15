@@ -64,6 +64,49 @@ return [
             ]) : [],
         ],
 
+        // Platform database: pharmacies (tenants), domains, the login directory, cache and queue.
+        'central' => env('CENTRAL_DB_CONNECTION', 'mysql') === 'sqlite' ? [
+            'driver' => 'sqlite',
+            'database' => env('CENTRAL_DB_DATABASE', database_path('central.sqlite')),
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ] : [
+            'driver' => 'mysql',
+            'host' => env('CENTRAL_DB_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('CENTRAL_DB_PORT', env('DB_PORT', '3306')),
+            'database' => env('CENTRAL_DB_DATABASE', 'platform'),
+            'username' => env('CENTRAL_DB_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('CENTRAL_DB_PASSWORD', env('DB_PASSWORD', '')),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+        ],
+
+        // One pharmacy's database. `database` is filled per request/job/command by
+        // App\Tenancy\TenantContext; with no pharmacy selected every query fails.
+        'tenant' => env('TENANT_DB_DRIVER', 'mysql') === 'sqlite' ? [
+            'driver' => 'sqlite',
+            'database' => env('TENANT_DB_DATABASE'),
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ] : [
+            'driver' => 'mysql',
+            'host' => env('DB_HOST', '127.0.0.1'),
+            'port' => env('DB_PORT', '3306'),
+            'database' => env('TENANT_DB_DATABASE'),
+            'username' => env('DB_USERNAME', 'root'),
+            'password' => env('DB_PASSWORD', ''),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+        ],
+
         // Legacy POS database (read-only source of `php artisan legacy:migrate`).
         // Use a user with SELECT only; the ETL never writes here.
         'legacy' => [

@@ -28,8 +28,12 @@
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
-        <env name="DB_CONNECTION" value="mysql" force="true"/>
-        <env name="DB_DATABASE" value="redpharma_pos_test" force="true"/>
+        <env name="DB_CONNECTION" value="tenant" force="true"/>
+        <env name="TENANT_DB_DRIVER" value="mysql" force="true"/>
+        <env name="TENANT_DB_DATABASE" value="redpharma_pos_test" force="true"/>
+        <env name="CENTRAL_DB_CONNECTION" value="mysql" force="true"/>
+        <env name="CENTRAL_DB_DATABASE" value="redpharma_pos_test_central" force="true"/>
+        <env name="TENANCY_APP_HOST" value="localhost" force="true"/>
         <env name="DB_URL" value=""/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>

@@ -29,6 +29,10 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Plain `migrate` runs the pharmacy schema (on the default, tenant, connection).
+        // The platform schema runs with --database=central --path=database/migrations/central.
+        $this->loadMigrationsFrom(database_path('migrations/tenant'));
+
         // Catch silently discarded attributes during development.
         Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());
 
