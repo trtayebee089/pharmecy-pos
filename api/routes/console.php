@@ -18,7 +18,8 @@ Artisan::command('loyalty:expire', function (RewardLedger $rewards, Memberships 
     $this->info("Expired {$points} points and {$members} memberships.");
 })->purpose('Expire reward points and memberships that are past their date');
 
-Schedule::command('loyalty:expire')->dailyAt('00:15');
+// Every pharmacy, one at a time (tenants:run carries on past a failing pharmacy).
+Schedule::command('tenants:run loyalty:expire')->dailyAt('00:15');
 
 // Website "popular" sorting: units sold per product, rebuilt hourly (fast on real data).
 Artisan::command('storefront:popularity', function (Storefront $store) {
@@ -26,4 +27,4 @@ Artisan::command('storefront:popularity', function (Storefront $store) {
     $this->info('Product popularity rebuilt.');
 })->purpose('Rebuild units sold per product for the website');
 
-Schedule::command('storefront:popularity')->hourly();
+Schedule::command('tenants:run storefront:popularity')->hourly();

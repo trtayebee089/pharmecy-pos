@@ -10,6 +10,7 @@ use App\Services\MailSettings;
 use App\Services\Pricing;
 use App\Services\StockLedger;
 use App\Tenancy\MysqlTenantDatabases;
+use App\Tenancy\QueueTenancy;
 use App\Tenancy\SqliteTenantDatabases;
 use App\Tenancy\TenantContext;
 use App\Tenancy\TenantDatabases;
@@ -30,6 +31,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(LoyaltySettings::class);
         $this->app->singleton(StockLedger::class);
         $this->app->singleton(TenantContext::class);
+        $this->app->singleton(QueueTenancy::class);
         // extend, not bind: the cache provider is deferred and would replace a binding when it loads.
         $this->app->extend(CacheRateLimiter::class, fn ($limiter, $app) => new TenantRateLimiter(
             $app->make('cache')->driver($app['config']->get('cache.limiter'))
@@ -46,6 +48,7 @@ class AppServiceProvider extends ServiceProvider
         // Plain `migrate` runs the pharmacy schema (on the default, tenant, connection).
         // The platform schema runs with --database=central --path=database/migrations/central.
         $this->loadMigrationsFrom(database_path('migrations/tenant'));
+        $this->app->make(QueueTenancy::class)->register();
 
         // Catch silently discarded attributes during development.
         Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());

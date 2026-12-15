@@ -1,0 +1,91 @@
+<?php
+
+use App\Models\Central\Tenant;
+use App\Models\Product;
+use App\Models\User;
+use App\Services\Integrations;
+use App\Tenancy\TenantContext;
+use App\Tenancy\TenantDatabases;
+use App\Tenancy\TenantProvisioner;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Artisan;
+
+class RecordProductJob implements ShouldQueue
+{
+    use Queueable;
+
+    public function __construct(public string $name) {}
+
+    public function handle(): void
+    {
+        Product::create(['sku' => 'Q-'.uniqid(), 'name' => $this->name]);
+    }
+}
+
+afterEach(function () {
+    app(TenantContext::class)->end();
+    foreach (Tenant::whereNotNull('database')->where('code', '!=', 'test')->get() as $t) {
+        app(TenantDatabases::class)->drop($t->database);
+    }
+});
+
+it('provisions a pharmacy with its own seeded database and an owner who must change the password', function () {
+    $tenant = Tenant::create(['code' => 'acme', 'name' => 'Acme Pharmacy']);
+
+    $password = app(TenantProvisioner::class)->provision($tenant, ['name' => 'Rahim', 'email' => 'owner@acme.test']);
+
+    $tenant->refresh();
+    expect($tenant->status)->toBe('active')
+        ->and($tenant->database)->toBe(config('tenancy.db_prefix').$tenant->id)
+        ->and(strlen($password))->toBe(12);
+
+    app(TenantContext::class)->run($tenant, function () use ($password) {
+        $owner = User::where('username', 'acme')->firstOrFail();
+        expect($owner->hasRole('Admin'))->toBeTrue()
+            ->and($owner->must_change_password)->toBeTrue()
+            ->and(Hash::check($password, $owner->password))->toBeTrue()
+            ->and($owner->warehouses()->count())->toBe(1)
+            ->and(app(Integrations::class)->brand())->toBe('Acme Pharmacy');
+    });
+});
+
+it('starts a trial when the pharmacy has a trial end date', function () {
+    $tenant = Tenant::create(['code' => 'trialco', 'name' => 'Trial Co', 'trial_ends_at' => now()->addDays(14)]);
+    app(TenantProvisioner::class)->provision($tenant, ['name' => 'T', 'phone' => '01712345678']);
+
+    expect($tenant->refresh()->status)->toBe('trial');
+});
+
+it('marks the pharmacy provisioning_failed and keeps the error when a step fails', function () {
+    $tenant = Tenant::create(['code' => 'broken', 'name' => 'Broken']);
+    app(TenantDatabases::class)->create(config('tenancy.db_prefix').$tenant->id); // already exists → create fails
+
+    expect(fn () => app(TenantProvisioner::class)->provision($tenant, ['name' => 'B', 'email' => 'b@b.test']))
+        ->toThrow(RuntimeException::class);
+    expect($tenant->refresh()->status)->toBe('provisioning_failed')
+        ->and($tenant->provisioning_error)->toContain('already exists');
+});
+
+it('refuses an owner with neither email nor phone', function () {
+    $tenant = Tenant::create(['code' => 'noowner', 'name' => 'No Owner']);
+    app(TenantProvisioner::class)->provision($tenant, ['name' => 'Nobody']);
+})->throws(InvalidArgumentException::class);
+
+it('runs a queued job in the pharmacy that dispatched it', function () {
+    config(['queue.default' => 'database']);
+    $a = provisionBareTenant('queue-a');
+    $b = provisionBareTenant('queue-b');
+    $ctx = app(TenantContext::class);
+
+    // A plain statement: PendingDispatch sends when it goes out of scope, inside the pharmacy.
+    $ctx->run($a, function () {
+        dispatch(new RecordProductJob('From-A'));
+    });
+    $ctx->initialize($b);
+    Artisan::call('queue:work', ['--once' => true, '--stop-when-empty' => true]);
+
+    expect($ctx->run($a, fn () => Product::where('name', 'From-A')->exists()))->toBeTrue()
+        ->and($ctx->run($b, fn () => Product::where('name', 'From-A')->exists()))->toBeFalse()
+        ->and($ctx->current()?->is($b))->toBeTrue(); // the worker gives back the pharmacy it found
+});
