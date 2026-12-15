@@ -37,16 +37,17 @@ echo "==> API: export $(git -C "$ROOT" rev-parse --short HEAD) and install produ
 git -C "$ROOT" archive HEAD api | tar -x -C "$WORK"
 (cd "$WORK/api" && composer install --no-dev --optimize-autoloader --no-interaction --no-scripts --quiet)
 rm -rf "$WORK/api/storage" "$WORK/api/tests" "$WORK/api/public/storage"
-cp "$ROOT/deploy/shared-hosting/env.production.example" "$WORK/api/.env.production.example"
+git -C "$ROOT" show HEAD:deploy/shared-hosting/env.production.example > "$WORK/api/.env.production.example"
 
 echo "==> POS: build for $API_URL"
 (cd "$ROOT/pos" && NUXT_PUBLIC_API_BASE="$API_URL/api/pos/v1" NUXT_PUBLIC_USE_MOCKS=false \
   npx nuxi generate >/dev/null)
 mkdir -p "$WORK/pos"
 cp -r "$ROOT/pos/.output/public/." "$WORK/pos/"
-cp "$ROOT/deploy/shared-hosting/pos.htaccess" "$WORK/pos/.htaccess"
+git -C "$ROOT" show HEAD:deploy/shared-hosting/pos.htaccess > "$WORK/pos/.htaccess"
 
-cp "$ROOT/deploy/shared-hosting/install-release.sh" "$WORK/install-release.sh"
+# From the commit, not the working folder: always Unix line endings.
+git -C "$ROOT" show HEAD:deploy/shared-hosting/install-release.sh > "$WORK/install-release.sh"
 tar -czf "$WORK/release.tgz" -C "$WORK" api pos install-release.sh
 if [ -n "${DRY_RUN:-}" ]; then
   cp "$WORK/release.tgz" "$DRY_RUN"
