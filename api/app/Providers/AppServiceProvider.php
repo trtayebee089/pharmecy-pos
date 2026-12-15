@@ -9,6 +9,9 @@ use App\Services\LoyaltySettings;
 use App\Services\MailSettings;
 use App\Services\Pricing;
 use App\Services\StockLedger;
+use App\Tenancy\MysqlTenantDatabases;
+use App\Tenancy\SqliteTenantDatabases;
+use App\Tenancy\TenantDatabases;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -23,6 +26,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(Pricing::class);
         $this->app->scoped(LoyaltySettings::class);
         $this->app->singleton(StockLedger::class);
+        $this->app->singleton(TenantDatabases::class, fn () => config('database.connections.tenant.driver') === 'sqlite'
+            ? new SqliteTenantDatabases
+            : new MysqlTenantDatabases);
         $this->app->singleton(DocumentNumbers::class);
         $this->app->scoped(Integrations::class);
     }
