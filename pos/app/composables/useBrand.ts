@@ -4,9 +4,10 @@ export const DEFAULT_BRAND = 'Your Brand'
 let pending: Promise<void> | null = null
 
 /**
- * The shop's name for the sidebar, login page, receipts and printouts. Read once
- * per visit from the public site settings (no sign-in needed, so the login page
- * has it too). Call `refreshBrand()` after the Website settings are saved.
+ * The pharmacy's name for the sidebar, receipts and printouts, read from its site
+ * settings once signed in. Before sign-in (the shared link serves every pharmacy)
+ * it is the platform's name. Call `refreshBrand()` after the Website settings are
+ * saved and after sign-in or sign-out.
  */
 export function useBrand() {
   const brand = useState<string>('brand', () => DEFAULT_BRAND)
@@ -19,9 +20,16 @@ export function useBrand() {
       loaded.value = true
       return Promise.resolve()
     }
-    // https://host/api/pos/v1 -> https://host/api/v1/site-config
+    const tenant = useAuthStore().tenant
+    if (!tenant) {
+      brand.value = String(config.public.platformName || DEFAULT_BRAND)
+      loaded.value = true
+      return Promise.resolve()
+    }
+    brand.value = tenant.name
+    // /api/pos/v1 -> /api/v1/site-config (same host)
     const url = String(config.public.apiBase).replace(/\/pos\/v1\/?$/, '/v1/site-config')
-    pending ??= $fetch<{ data?: { shop?: { siteName?: string } } }>(url, { headers: { Accept: 'application/json' } })
+    pending ??= $fetch<{ data?: { shop?: { siteName?: string } } }>(url, { headers: { 'Accept': 'application/json', 'X-Tenant': tenant.code } })
       .then((res) => { brand.value = String(res?.data?.shop?.siteName ?? '').trim() || DEFAULT_BRAND })
       .catch(() => { /* keep the current name */ })
       .finally(() => { loaded.value = true; pending = null })
