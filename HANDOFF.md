@@ -11,8 +11,9 @@ decisions, rules and state that are not obvious from the code.
 ## 0. Continue here: multi-tenant SaaS (15 Dec 2026)
 
 The system is becoming a multi-tenant SaaS on `*.hivelabsbd.com`: one database per
-pharmacy, every pharmacy's staff and riders on the one shared link
-`app.hivelabsbd.com`, and a superadmin console for plans, subscriptions, billing
+pharmacy, every pharmacy's staff on the one shared POS **Pharnix**
+(`https://pharnix.hivelabsbd.com`, API `https://pharnix-api.hivelabsbd.com`, also used by
+the rider app), and a superadmin console for plans, subscriptions, billing
 and platform settings. There is **no Red Pharma tenant** any more: Red Pharma was a
 former customer, and its cutover is no longer planned.
 
@@ -24,7 +25,7 @@ former customer, and its cutover is no longer planned.
   riders signing in with phone or email at the shared link, the POS on bearer
   tokens with `X-Tenant`, and the rider app sending the pharmacy code.
 - How to run it locally: `api/README.md` › "Tenancy".
-- Tests: `php vendor/bin/pest` → **311 passing** (SQLite). The MySQL suite was not
+- Tests: `php vendor/bin/pest` → **316 passing** (SQLite). The MySQL suite was not
   run: the local `redpharma` user has no rights on `redpharma_pos_test_central`
   (grant it, then `php vendor/bin/pest -c phpunit.mysql.xml`).
   Rider app: `flutter test` → 9 passing.

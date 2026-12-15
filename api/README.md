@@ -122,8 +122,9 @@ directory), plus cache, jobs and failed jobs. Migrations are split the same way:
 
 **How a request finds its pharmacy** (`App\Http\Middleware\IdentifyTenant`):
 
-- On the shared link (`TENANCY_APP_HOST`, e.g. `app.hivelabsbd.com`), the POS and
-  the rider app send the pharmacy code as the `X-Tenant` header. Before sign-in
+- On the shared API host (`TENANCY_APP_HOST`, `pharnix-api.hivelabsbd.com`), the POS
+  (served at `TENANCY_POS_HOST`, `pharnix.hivelabsbd.com`) and the rider app send the
+  pharmacy code as the `X-Tenant` header. Before sign-in
   only `POST api/pos/v1/auth/login` and `POST api/rider/v1/login` pass without one.
 - On any other host (`<code>.hivelabsbd.com` or a pharmacy's own domain), the
   host is looked up in `domains`.
@@ -144,7 +145,10 @@ pharmacy.
 
 Env keys (see `.env.example`): `DB_CONNECTION=tenant`, `TENANT_DB_DRIVER`,
 `CENTRAL_DB_CONNECTION`, `CENTRAL_DB_DATABASE`, `TENANCY_APP_HOST`,
-`TENANCY_ADMIN_HOST`, `TENANCY_BASE_DOMAIN`, `TENANCY_DB_PREFIX` (default `ph_`).
+`TENANCY_POS_HOST`, `TENANCY_ADMIN_HOST`, `TENANCY_BASE_DOMAIN`, `TENANCY_DB_PREFIX`
+(default `ph_`). The POS origin (`https://pharnix.hivelabsbd.com`) goes in
+`CORS_ALLOWED_ORIGINS`. Pharmacy codes never take a platform host's name (`pharnix`,
+`pharnix-api`, `admin`…), since each pharmacy's site is `<code>.hivelabsbd.com`.
 On MySQL the API's database user needs `CREATE` and `DROP` on `ph_%` databases to
 provision pharmacies.
 

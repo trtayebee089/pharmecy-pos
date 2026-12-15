@@ -13,10 +13,11 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     public: {
-      // Served from the shared link (app.hivelabsbd.com) next to the API: same origin.
-      apiBase: '/api/pos/v1',
+      // The shared Pharnix API (every pharmacy); the POS itself is served at pharnix.hivelabsbd.com.
+      // Overridden by NUXT_PUBLIC_API_BASE (local: http://localhost:8000/api/pos/v1).
+      apiBase: 'https://pharnix-api.hivelabsbd.com/api/pos/v1',
       // Shown on the sign-in page, before the pharmacy is known. Overridden by NUXT_PUBLIC_PLATFORM_NAME.
-      platformName: 'Pharmacy POS',
+      platformName: 'Pharnix',
       // Development-only mock layer (app/mocks). Overridden by NUXT_PUBLIC_USE_MOCKS.
       useMocks: false,
       // While mocks are on: API domains already served live (see useApi). Overridden by NUXT_PUBLIC_LIVE_DOMAINS.

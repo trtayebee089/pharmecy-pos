@@ -43,7 +43,15 @@ it('refuses reserved, malformed and duplicate codes', function (string $code) {
     $this->artisan('tenants:create', ['code' => $code, 'name' => 'X', '--owner-name' => 'X', '--owner-email' => 'x@x.test'])
         ->assertFailed();
     expect(Tenant::where('code', $code)->where('name', 'X')->exists())->toBeFalse();
-})->with(['admin', 'Bad Code', 'ab', 'taken']);
+})->with(['admin', 'Bad Code', 'ab', 'taken', 'pharnix', 'pharnix-api']);
+
+it('refuses a code that is one of the platform\'s own hosts', function (string $setting) {
+    config([$setting => 'portal-x.'.config('tenancy.base_domain')]);
+
+    $this->artisan('tenants:create', ['code' => 'portal-x', 'name' => 'X', '--owner-name' => 'X', '--owner-email' => 'x@x.test'])
+        ->assertFailed();
+    expect(Tenant::where('code', 'portal-x')->exists())->toBeFalse();
+})->with(['tenancy.app_host', 'tenancy.pos_host', 'tenancy.admin_host']);
 
 it('runs a command in every runnable pharmacy, keeps going after a failure, and names the failed one', function () {
     $a = provisionBareTenant('run-a');

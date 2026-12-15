@@ -1,5 +1,9 @@
 # Multi-tenant pharmacy SaaS: design
 
+> **Update (15 Dec 2026):** the platform is named **Pharnix**. The shared link is
+> `pharnix.hivelabsbd.com` (POS) with its API at `pharnix-api.hivelabsbd.com`, instead of
+> one `app.hivelabsbd.com` serving both. Read `app.hivelabsbd.com` below as that pair.
+
 Date: 15 Dec 2026 · Status: draft for owner approval
 
 ## 1. Intent

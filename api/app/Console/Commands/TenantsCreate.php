@@ -23,7 +23,7 @@ class TenantsCreate extends Command
 
             return self::FAILURE;
         }
-        if (in_array($code, config('tenancy.reserved'), true)) {
+        if (in_array($code, $this->reservedCodes(), true)) {
             $this->error("The code '{$code}' is reserved.");
 
             return self::FAILURE;
@@ -66,5 +66,15 @@ class TenantsCreate extends Command
         $this->line("Temporary password: {$password}");
 
         return self::SUCCESS;
+    }
+
+    /** @return list<string> the reserved list plus the first label of each platform host on the base domain */
+    private function reservedCodes(): array
+    {
+        $base = '.'.config('tenancy.base_domain');
+        $hosts = array_filter([config('tenancy.app_host'), config('tenancy.pos_host'), config('tenancy.admin_host')]);
+        $labels = array_map(fn (string $h) => substr($h, 0, -strlen($base)), array_filter($hosts, fn (string $h) => str_ends_with($h, $base)));
+
+        return [...config('tenancy.reserved'), ...$labels];
     }
 }
