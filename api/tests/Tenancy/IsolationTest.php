@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Product;
+use App\Services\Integrations;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
@@ -25,6 +26,14 @@ it('keeps rows apart', function () {
 
     expect($ctx->run($this->b, fn () => Product::where('name', 'Only-A')->exists()))->toBeFalse()
         ->and($ctx->run($this->a, fn () => Product::where('name', 'Only-A')->exists()))->toBeTrue();
+});
+
+it('keeps in-memory settings apart within one process', function () {
+    $ctx = app(TenantContext::class);
+    $ctx->run($this->a, fn () => app(Integrations::class)->save('storefront', ['siteName' => 'Pharmacy A']));
+
+    expect($ctx->run($this->a, fn () => app(Integrations::class)->brand()))->toBe('Pharmacy A')
+        ->and($ctx->run($this->b, fn () => app(Integrations::class)->brand()))->toBe(Integrations::DEFAULT_BRAND);
 });
 
 it('keeps cache apart', function () {

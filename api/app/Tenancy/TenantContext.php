@@ -47,6 +47,7 @@ class TenantContext
             rtrim((string) config('app.url'), '/')."/storage/tenants/{$tenant->id}",
         );
         $this->current = $tenant;
+        $this->forgetPharmacyState();
     }
 
     public function end(): void
@@ -55,6 +56,7 @@ class TenantContext
         $this->useCachePrefix($this->original['prefix']);
         $this->useDisks($this->original['local'], $this->original['public'], $this->original['publicUrl']);
         $this->current = null;
+        $this->forgetPharmacyState();
     }
 
     /**
@@ -74,6 +76,12 @@ class TenantContext
         } finally {
             $previous ? $this->initialize($previous) : $this->end();
         }
+    }
+
+    /** Scoped services (Integrations, Pricing, LoyaltySettings…) cache one pharmacy's settings in memory. */
+    private function forgetPharmacyState(): void
+    {
+        app()->forgetScopedInstances();
     }
 
     private function databaseFor(Tenant $tenant): string
