@@ -47,6 +47,14 @@ cd "$REL/api"
 "$PHP" artisan storage:link --force >/dev/null 2>&1 || true
 "$PHP" artisan optimize:clear >/dev/null
 
+# Web PHP for this app only: with a CloudLinux alt-PHP binary (/opt/alt/php84/...), give the API folder
+# the same version via its own .htaccess, so the rest of the site keeps whatever version it has.
+ALT="$(printf %s "$PHP" | sed -n 's|^/opt/alt/php\([0-9][0-9]\)/.*|\1|p')"
+if [ -n "$ALT" ]; then
+  HT="$REL/api/public/.htaccess"
+  { printf '# PHP %s for this app only (set by install-release.sh)\nAddHandler application/x-httpd-alt-php%s___lsphp .php\n\n' "${ALT:0:1}.${ALT:1}" "$ALT"; cat "$HT"; } > "$HT.new" && mv "$HT.new" "$HT"
+fi
+
 # Go live: point current and the docroots at this release (old docroot content is moved aside).
 ln -sfn "$REL" "$BASE/current"
 for pair in "$API_DOCROOT:$BASE/current/api/public" "$POS_DOCROOT:$BASE/current/pos"; do
