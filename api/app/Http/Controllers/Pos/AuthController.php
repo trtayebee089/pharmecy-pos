@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Pos;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Central\Tenant;
+use App\Models\User;
 use App\Support\Present;
+use App\Tenancy\LoginDirectory;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
@@ -16,47 +19,78 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 
 /**
- * Sanctum SPA cookie auth for the POS. The session cookie is HttpOnly;
- * no token is ever handed to the browser.
+ * Staff sign-in at the shared link: phone or email + password. The platform
+ * login directory says which pharmacy the person belongs to; the password is
+ * checked in that pharmacy's own database and a Sanctum bearer token (ability
+ * `staff`) comes back with the pharmacy code the POS sends as `X-Tenant`.
  */
 class AuthController extends Controller
 {
-    public function login(Request $request): JsonResponse
+    public const WRONG = 'These credentials do not match our records.';
+
+    /** Staff tokens last one working day. */
+    public const TOKEN_MINUTES = 720;
+
+    public function login(Request $request, LoginDirectory $directory, TenantContext $context): JsonResponse
     {
         $data = $request->validate([
-            'username' => ['required', 'string', 'max:50'],
+            'login' => ['required', 'string', 'max:120'],
             'password' => ['required', 'string', 'max:200'],
+            'device_name' => ['nullable', 'string', 'max:60'],
         ]);
-        abort_unless($request->hasSession(), 400, 'Login is only available from the POS web app.');
-        $throttleKey = Str::lower($data['username']).'|'.$request->ip();
+        $throttleKey = 'login|'.($directory->normalize($data['login']) ?? Str::lower(trim($data['login']))).'|'.$request->ip();
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
             throw ValidationException::withMessages([
-                'username' => 'Too many login attempts. Try again in '.RateLimiter::availableIn($throttleKey).' seconds.',
+                'login' => 'Too many login attempts. Try again in '.RateLimiter::availableIn($throttleKey).' seconds.',
             ])->status(429);
         }
 
-        if (! Auth::guard('web')->attempt(['username' => $data['username'], 'password' => $data['password'], 'is_active' => true])) {
+        $user = $this->attempt($data['login'], $data['password'], $directory, $context);
+        if (! $user) {
             RateLimiter::hit($throttleKey, 60);
-            AuditLog::record(null, 'auth.failed', 'user', null, ['username' => $data['username']], $request);
-            throw ValidationException::withMessages(['username' => 'These credentials do not match our records.']);
+            throw ValidationException::withMessages(['login' => self::WRONG]);
         }
 
         RateLimiter::clear($throttleKey);
-        $request->session()->regenerate();
-        $user = Auth::guard('web')->user();
         $user->forceFill(['last_login_at' => now()])->save();
         AuditLog::record($user->id, 'auth.login', 'user', $user->id, null, $request);
+        $token = $user->createToken($data['device_name'] ?? 'pos', ['staff'], now()->addMinutes(self::TOKEN_MINUTES))->plainTextToken;
+        $tenant = $context->current();
 
-        return response()->json(Present::me($user));
+        return response()->json([
+            'token' => $token,
+            'tenant' => ['code' => $tenant->code, 'name' => $tenant->name],
+            'user' => Present::me($user),
+        ]);
+    }
+
+    /** The active staff member behind this login with this password, in their pharmacy (now selected), or null. */
+    private function attempt(string $login, string $password, LoginDirectory $directory, TenantContext $context): ?User
+    {
+        $entry = $directory->find($login);
+        $hostTenant = $context->current();
+        if (! $entry || $entry->kind !== 'staff' || ! $entry->active || ($hostTenant && $hostTenant->id !== $entry->tenant_id)) {
+            return null;
+        }
+        $tenant = $entry->tenant;
+        if (! $tenant || ! in_array($tenant->status, Tenant::RUNNABLE, true) && $tenant->status !== 'suspended') {
+            return null;
+        }
+        $context->initialize($tenant);
+        $user = User::where('id', $entry->subject_id)->where('is_active', true)->first();
+
+        return $user && Hash::check($password, $user->password) ? $user : null;
     }
 
     public function logout(Request $request): JsonResponse
     {
-        Auth::guard('web')->logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        $token = $request->user()->currentAccessToken();
+        if ($token instanceof PersonalAccessToken) {
+            $token->delete();
+        }
 
         return response()->json(['ok' => true]);
     }

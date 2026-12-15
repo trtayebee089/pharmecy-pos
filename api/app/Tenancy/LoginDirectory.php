@@ -98,6 +98,9 @@ class LoginDirectory
 
     private function isActive(User|Rider $subject): bool
     {
-        return $subject instanceof Rider ? $subject->status === 'active' : (bool) $subject->is_active;
+        // An attribute not set on the model takes the column default: status 'active', is_active true.
+        return $subject instanceof Rider
+            ? ($subject->status ?? 'active') === 'active'
+            : (bool) ($subject->is_active ?? true);
     }
 }

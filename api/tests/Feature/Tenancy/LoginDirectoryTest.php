@@ -80,6 +80,14 @@ it('frees the old email when it changes, and every login when the user is delete
     expect(app(LoginDirectory::class)->find('new@shop.test'))->toBeNull();
 });
 
+it('treats a user saved without an active flag as active, like the database default', function () {
+    User::factory()->create(['email' => 'default@shop.test']);
+    Rider::create(['name' => 'R', 'phone' => '01612345678', 'password' => 'secret12']);
+
+    expect(app(LoginDirectory::class)->find('default@shop.test')->active)->toBeTrue()
+        ->and(app(LoginDirectory::class)->find('01612345678')->active)->toBeTrue();
+});
+
 it('marks a disabled user inactive in the directory', function () {
     $user = User::factory()->create(['email' => 'off@shop.test']);
     $user->update(['is_active' => false]);
