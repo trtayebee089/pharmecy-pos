@@ -5,18 +5,30 @@ set -euo pipefail
 BASE="${1/#\~/$HOME}"; STAMP="$2"; PHP="$3"; API_DOCROOT="${4/#\~/$HOME}"; POS_DOCROOT="${5/#\~/$HOME}"; KEEP="$6"
 REL="$BASE/releases/$STAMP"
 
-"$PHP" -r 'exit(version_compare(PHP_VERSION, "8.3.0", ">=") ? 0 : 1);' \
-  || { echo "PHP 8.3+ needed on the command line; set PHP_BIN (found $("$PHP" -r 'echo PHP_VERSION;'))." >&2; exit 1; }
+# The PHP the libraries were installed for (composer's own platform check).
+if ! "$PHP" -r 'require $argv[1];' "$REL/api/vendor/composer/platform_check.php" >/dev/null 2>&1; then
+  echo "This PHP ($("$PHP" -r 'echo PHP_VERSION;')) is too old for the release:" >&2
+  "$PHP" -r 'require $argv[1];' "$REL/api/vendor/composer/platform_check.php" 2>&1 | head -3 >&2
+  echo "Set PHP_BIN to a newer one (e.g. /opt/alt/php84/usr/bin/php) and set the same version for both subdomains in the panel." >&2
+  exit 1
+fi
 
 # Shared between releases: settings and uploaded files.
 mkdir -p "$BASE/shared/storage"/{app/public,framework/{cache/data,sessions,views},logs}
 ln -sfn "$BASE/shared/storage" "$REL/api/storage"
+FIRST=""
 if [ ! -f "$BASE/shared/.env" ]; then
   cp "$REL/api/.env.production.example" "$BASE/shared/.env"
   chmod 600 "$BASE/shared/.env"
-  # The app key is generated here on the server and written straight into the shared file.
-  KEY="$(cd "$REL/api" && "$PHP" artisan key:generate --show --no-ansi)"
+  FIRST=1
+fi
+# The app key is generated here on the server, written straight into the shared file, never shown.
+if ! grep -qE '^APP_KEY=base64:.+' "$BASE/shared/.env"; then
+  KEY="$(cd "$REL/api" && "$PHP" artisan key:generate --show --no-ansi)" || { echo "Could not generate the app key." >&2; exit 1; }
+  case "$KEY" in base64:*) ;; *) echo "Could not generate the app key." >&2; exit 1 ;; esac
   sed -i "s|^APP_KEY=.*|APP_KEY=$KEY|" "$BASE/shared/.env"
+fi
+if [ -n "$FIRST" ]; then
   echo
   echo "FIRST DEPLOY: replace every <account> and CHANGE_ME in $BASE/shared/.env (database names,"
   echo "user, password), then run the same deploy command again. Nothing is live yet."

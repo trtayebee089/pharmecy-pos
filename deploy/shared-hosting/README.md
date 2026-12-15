@@ -9,7 +9,7 @@ Pharmacy databases are MySQL databases you make in the hosting panel (`TENANCY_D
 ## Once, in the hosting panel
 
 1. **SSH access.** Turn on SSH and add this computer's public key. Note the host, port and username, and add them to `~/.ssh/config` as an alias (for example `hive-hosting`).
-2. **PHP.** Set PHP **8.3 or newer** for `hivelabsbd.com`. If the command line `php` is older, find the newer one (for example `/opt/alt/php83/usr/bin/php`) and pass it as `PHP_BIN`.
+2. **PHP.** Set PHP **8.4** for both subdomains (the libraries need 8.4.1+). The command line `php` on this hosting is 8.3, so deploy with `PHP_BIN=/opt/alt/php84/usr/bin/php`, and use that binary in the cron lines too.
 3. **Subdomains.** Create `pharnix` and `pharnix-api` on `hivelabsbd.com`. If the domain's DNS is at this hosting, the records are created with them.
    - Turn on SSL for both.
    - Note each subdomain's folder, for example `~/domains/hivelabsbd.com/public_html/pharnix`. These are `POS_DOCROOT` and `API_DOCROOT`.
@@ -18,14 +18,14 @@ Pharmacy databases are MySQL databases you make in the hosting panel (`TENANCY_D
    - `<account>` is the panel's prefix, like `u123456789`.
 5. **Cron jobs** (every minute, with the same PHP binary):
    ```
-   cd ~/pharnix/current/api && php artisan schedule:run >/dev/null 2>&1
-   cd ~/pharnix/current/api && php artisan queue:work --stop-when-empty --max-time=50 >/dev/null 2>&1
+   cd ~/pharnix/current/api && /opt/alt/php84/usr/bin/php artisan schedule:run >/dev/null 2>&1
+   cd ~/pharnix/current/api && /opt/alt/php84/usr/bin/php artisan queue:work --stop-when-empty --max-time=50 >/dev/null 2>&1
    ```
 
 ## Deploy (from the repository root, on a committed HEAD)
 
 ```bash
-DEPLOY_HOST=hive-hosting \
+DEPLOY_HOST=pharma-hostinger PHP_BIN=/opt/alt/php84/usr/bin/php \
 API_DOCROOT='~/domains/hivelabsbd.com/public_html/pharnix-api' \
 POS_DOCROOT='~/domains/hivelabsbd.com/public_html/pharnix' \
 bash deploy/shared-hosting/deploy.sh
