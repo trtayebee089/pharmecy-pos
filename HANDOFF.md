@@ -8,7 +8,34 @@ decisions, rules and state that are not obvious from the code.
 
 ---
 
-## 0. Continue here (after the office PC, 25 Nov 2026 evening)
+## 0. Continue here: multi-tenant SaaS (15 Dec 2026)
+
+The system is becoming a multi-tenant SaaS on `*.hivelabsbd.com`: one database per
+pharmacy, every pharmacy's staff and riders on the one shared link
+`app.hivelabsbd.com`, and a superadmin console for plans, subscriptions, billing
+and platform settings. There is **no Red Pharma tenant** any more: Red Pharma was a
+former customer, and its cutover is no longer planned.
+
+- Design: `docs/superpowers/specs/2026-12-15-multi-tenant-saas-design.md`
+- Plan 1 of 7 (**done**, branch `feature/multi-tenant-saas`):
+  `docs/superpowers/plans/2026-12-15-tenancy-core-and-shared-login.md`.
+  Tenancy core (central/tenant databases, `IdentifyTenant`, `TenantContext`,
+  provisioning, `tenants:*` commands), the platform sign-in directory, staff and
+  riders signing in with phone or email at the shared link, the POS on bearer
+  tokens with `X-Tenant`, and the rider app sending the pharmacy code.
+- How to run it locally: `api/README.md` › "Tenancy".
+- Tests: `php vendor/bin/pest` → **304 passing** (SQLite). The MySQL suite was not
+  run: the local `redpharma` user has no rights on `redpharma_pos_test_central`
+  (grant it, then `php vendor/bin/pest -c phpunit.mysql.xml`).
+  Rider app: `flutter test` → 6 passing.
+- **Next: plan 2** (superadmin console and platform database), then plans 3–7 as
+  listed in the design (plans and modules, billing and invoicing, notifications,
+  platform settings, customer apps per pharmacy).
+
+The customer app (`app/`) no longer has a built-in API host: build each pharmacy's
+app with `--dart-define=API_BASE_URL=https://<code>.hivelabsbd.com/api`.
+
+## 0a. Earlier: after the office PC (25 Nov 2026 evening)
 
 The office PC built **Loyalty**, **Online orders & delivery**, **HR & payroll** and **Administration** on top of `6b4a7ca`. On any other machine:
 
@@ -63,7 +90,7 @@ reconcile, all link checks 0, 48 rejects. Legacy sales, purchases, expenses, adj
 voided (returns of legacy sales still work). How to run and review: `api/README.md` "Legacy data migration";
 mapping as built: `docs/rebuild/data-migration-plan.md` §7. `php vendor/bin/pest` → 237.
 
-**Next task:** §5 item 2, production readiness and cutover. Before going live with the
+**Next task (superseded 15 Dec 2026, see §0: no Red Pharma cutover; next is SaaS plan 2):** §5 item 2, production readiness. Before going live with the
 customer channel: fill Administration › Integrations (SMTP for reset codes, SMS, website address, gateways in sandbox
 first), the website origin in `CORS_ALLOWED_ORIGINS`, the Laravel scheduler, and an app build tested on a phone (Flutter
 is not installed on the home PC; the app-source changes are unbuilt).
