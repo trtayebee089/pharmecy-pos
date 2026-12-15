@@ -13,7 +13,10 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     public: {
-      apiBase: 'https://api.redpharmabd.com/api/pos/v1',
+      // Served from the shared link (app.hivelabsbd.com) next to the API: same origin.
+      apiBase: '/api/pos/v1',
+      // Shown on the sign-in page, before the pharmacy is known. Overridden by NUXT_PUBLIC_PLATFORM_NAME.
+      platformName: 'Pharmacy POS',
       // Development-only mock layer (app/mocks). Overridden by NUXT_PUBLIC_USE_MOCKS.
       useMocks: false,
       // While mocks are on: API domains already served live (see useApi). Overridden by NUXT_PUBLIC_LIVE_DOMAINS.

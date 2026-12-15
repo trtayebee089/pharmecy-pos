@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\Rider;
 use App\Models\User;
 use App\Services\DocumentNumbers;
 use App\Services\Integrations;
@@ -9,6 +10,14 @@ use App\Services\LoyaltySettings;
 use App\Services\MailSettings;
 use App\Services\Pricing;
 use App\Services\StockLedger;
+use App\Tenancy\DirectoryObserver;
+use App\Tenancy\MysqlTenantDatabases;
+use App\Tenancy\QueueTenancy;
+use App\Tenancy\SqliteTenantDatabases;
+use App\Tenancy\TenantContext;
+use App\Tenancy\TenantDatabases;
+use App\Tenancy\TenantRateLimiter;
+use Illuminate\Cache\RateLimiter as CacheRateLimiter;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -23,12 +32,28 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(Pricing::class);
         $this->app->scoped(LoyaltySettings::class);
         $this->app->singleton(StockLedger::class);
+        $this->app->singleton(TenantContext::class);
+        $this->app->singleton(QueueTenancy::class);
+        // extend, not bind: the cache provider is deferred and would replace a binding when it loads.
+        $this->app->extend(CacheRateLimiter::class, fn ($limiter, $app) => new TenantRateLimiter(
+            $app->make('cache')->driver($app['config']->get('cache.limiter'))
+        ));
+        $this->app->singleton(TenantDatabases::class, fn () => config('database.connections.tenant.driver') === 'sqlite'
+            ? new SqliteTenantDatabases
+            : new MysqlTenantDatabases);
         $this->app->singleton(DocumentNumbers::class);
         $this->app->scoped(Integrations::class);
     }
 
     public function boot(): void
     {
+        // Plain `migrate` runs the pharmacy schema (on the default, tenant, connection).
+        // The platform schema runs with --database=central --path=database/migrations/central.
+        $this->loadMigrationsFrom(database_path('migrations/tenant'));
+        $this->app->make(QueueTenancy::class)->register();
+        User::observe(DirectoryObserver::class);
+        Rider::observe(DirectoryObserver::class);
+
         // Catch silently discarded attributes during development.
         Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());
 
@@ -43,6 +68,9 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('medicine-requests', fn (Request $r) => Limit::perMinute(5)->by($r->ip()));
         RateLimiter::for('order-tracking', fn (Request $r) => Limit::perMinute(30)->by($r->ip()));
         RateLimiter::for('feeds', fn (Request $r) => Limit::perMinute(30)->by($r->ip()));
+        RateLimiter::for('rider-api', fn (Request $r) => Limit::perMinute(240)->by((string) ($r->user()?->getKey() ?? $r->ip())));
+        RateLimiter::for('rider-auth', fn (Request $r) => Limit::perMinute(10)->by($r->ip()));
+        RateLimiter::for('rider-locations', fn (Request $r) => Limit::perMinute(30)->by((string) ($r->user()?->getKey() ?? $r->ip())));
         RateLimiter::for('staff-login', fn (Request $r) => Limit::perMinute(20)->by($r->ip()));
         RateLimiter::for('integration-tests', fn (Request $r) => Limit::perMinute(10)->by((string) ($r->user()?->id ?? $r->ip())));
 

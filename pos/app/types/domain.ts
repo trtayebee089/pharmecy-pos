@@ -247,6 +247,8 @@ export interface StaffUser {
   name: string
   username: string
   email: string
+  /** Staff sign in with email or phone at the shared link. */
+  phone?: string
   role: string
   warehouses: string[]
   isActive: boolean

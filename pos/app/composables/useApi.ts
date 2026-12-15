@@ -11,19 +11,11 @@ export class ApiError extends Error {
   }
 }
 
-function readCookie(name: string): string | null {
-  const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`))
-  return m ? decodeURIComponent(m[1]!) : null
-}
-
-let csrfReady: Promise<void> | null = null
-
 /**
- * Central client for the Laravel API (Sanctum SPA cookie auth).
- * - credentials: 'include' so the session cookie travels cross-subdomain
- * - X-XSRF-TOKEN from the XSRF-TOKEN cookie; /sanctum/csrf-cookie fetched once
- * - 401 → back to login; 419 → refresh CSRF and retry once; 422 → field errors
- * No tokens are stored in localStorage.
+ * Central client for the Laravel API at the shared link.
+ * - Bearer token from the sign-in, plus `X-Tenant` (the pharmacy code) on every call
+ * - 401 → back to login; 422 → field errors
+ * The token lives in sessionStorage (cleared when the tab closes or on sign-out).
  */
 /**
  * API domains already served by the Laravel API. While the mock layer is on,
@@ -36,25 +28,17 @@ export type ApiDomain = 'auth' | 'catalog' | 'customers' | 'sales' | 'dashboard'
 export function useApi(domain?: ApiDomain) {
   const config = useRuntimeConfig()
   const base = config.public.apiBase as string
-  const origin = new URL(base).origin
 
-  async function ensureCsrf() {
-    csrfReady ??= $fetch(`${origin}/sanctum/csrf-cookie`, { credentials: 'include' }).then(() => undefined)
-    return csrfReady
-  }
-
-  async function request<T>(path: string, opts: FetchOptions<'json'> = {}, retried = false): Promise<T> {
-    const method = (opts.method ?? 'GET').toUpperCase()
-    if (method !== 'GET') await ensureCsrf()
-    const xsrf = readCookie('XSRF-TOKEN')
+  async function request<T>(path: string, opts: FetchOptions<'json'> = {}): Promise<T> {
+    const auth = useAuthStore()
     try {
       return await $fetch<T>(path, {
         baseURL: base,
-        credentials: 'include',
         ...opts,
         headers: {
           Accept: 'application/json',
-          ...(xsrf ? { 'X-XSRF-TOKEN': xsrf } : {}),
+          ...(auth.token ? { Authorization: `Bearer ${auth.token}` } : {}),
+          ...(auth.tenant ? { 'X-Tenant': auth.tenant.code } : {}),
           ...(opts.headers as Record<string, string> | undefined),
         },
       } as any) as T
@@ -62,17 +46,12 @@ export function useApi(domain?: ApiDomain) {
     catch (e: any) {
       const status = e?.response?.status ?? 0
       const body = e?.data ?? {}
-      if (status === 419 && !retried) {
-        csrfReady = null
-        return request<T>(path, opts, true)
-      }
       if (status === 401) {
-        useAuthStore().clear()
+        auth.clear()
         await navigateTo('/login')
       }
       // Temporary password: the API only allows the account pages until it is changed.
       if (status === 403 && body.code === 'password_change_required') {
-        const auth = useAuthStore()
         if (auth.user) auth.user.mustChangePassword = true
         await navigateTo('/account/password')
       }

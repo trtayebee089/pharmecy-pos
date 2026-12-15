@@ -24,6 +24,10 @@ pest()->extend(TestCase::class)
     })
     ->in('Feature');
 
+// Multi-pharmacy isolation tests: real per-pharmacy databases, no RefreshDatabase.
+pest()->extend(TestCase::class)->in('Tenancy');
+require_once __DIR__.'/Tenancy/helpers.php';
+
 /** A user with the given role assigned to the test warehouse. */
 function posUser(string $role = 'Cashier', ?Warehouse $warehouse = null): User
 {

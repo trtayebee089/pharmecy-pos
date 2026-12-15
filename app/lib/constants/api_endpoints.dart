@@ -1,5 +1,7 @@
 class ApiEndpoints {
-  static const String baseUrl = 'https://api.redpharmabd.com/api';
+  /// The pharmacy's own API host, given per white-label build:
+  /// `flutter build appbundle --dart-define=API_BASE_URL=https://<code>.hivelabsbd.com/api`.
+  static const String baseUrl = String.fromEnvironment('API_BASE_URL');
 
   // public routes
   static const String rewardPointTiers = '$baseUrl/reward-point-tiers';
@@ -38,4 +40,15 @@ class ApiEndpoints {
   static const String rewardTransactions = '$reward/transactions';
   static const String rewardRedeem = '$reward/redeem';
   static const String reorder = '$baseUrl/orders'; // append /{order_id}/reorder
+
+  // Live delivery (v1 envelope {success, message, data}); poll every data.poll_seconds.
+  static const String v1 = '$baseUrl/v1';
+
+  /// Owner view (bearer): store, the customer's pin, rider and arrival time.
+  static String orderLive(String number) =>
+      '$v1/orders/${Uri.encodeComponent(number)}/live';
+
+  /// Public view by tracking code: never includes the customer's pin.
+  static String trackingLive(String code) =>
+      '$v1/tracking/${Uri.encodeComponent(code)}/live';
 }

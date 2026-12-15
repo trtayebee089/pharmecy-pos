@@ -11,13 +11,31 @@ export interface AuthUser {
   mustChangePassword?: boolean
 }
 
+export interface AuthTenant {
+  code: string
+  name: string
+}
+
+const STORAGE_KEY = 'pos-auth'
+
+function saved(): { token: string | null; tenant: AuthTenant | null } {
+  if (import.meta.server) return { token: null, tenant: null }
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null')
+    return { token: raw?.token ?? null, tenant: raw?.tenant ?? null }
+  }
+  catch { return { token: null, tenant: null } }
+}
+
 /**
- * Session lives in the Laravel session cookie; this store only holds the
- * `/me` payload for UI decisions. Hiding UI is not authorization: the API
- * re-checks every permission.
+ * Staff sign in at the shared link with phone or email; the API answers with a
+ * bearer token and the pharmacy (sent back as `X-Tenant`). Both live in
+ * sessionStorage; the `/me` payload drives UI decisions only. Hiding UI is not
+ * authorization: the API re-checks every permission.
  */
 export const useAuthStore = defineStore('auth', {
   state: () => ({
+    ...saved(),
     user: null as AuthUser | null,
     warehouseId: 1,
     loaded: false,
@@ -40,13 +58,13 @@ export const useAuthStore = defineStore('auth', {
           this.user = raw ? JSON.parse(raw) : null
         }
         else {
-          this.user = await api.get<AuthUser>('/me')
+          this.user = this.token ? await api.get<AuthUser>('/me') : null
         }
       }
       catch { this.user = null }
       this.loaded = true
     },
-    async login(username: string, password: string) {
+    async login(username: string, password: string) { // username: phone or email
       const api = useApi('auth')
       if (api.useMocks) {
         await mockDelay(600)
@@ -58,8 +76,13 @@ export const useAuthStore = defineStore('auth', {
         sessionStorage.setItem('rp-mock-session', JSON.stringify(this.user))
         return
       }
-      await api.post('/auth/login', { username, password })
-      await this.fetchMe()
+      const res = await api.post<{ token: string; tenant: AuthTenant; user: AuthUser }>('/auth/login', { login: username, password, device_name: 'pos-web' })
+      this.token = res.token
+      this.tenant = res.tenant
+      this.user = res.user
+      this.loaded = true
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ token: res.token, tenant: res.tenant }))
+      useBrand().refreshBrand()
     },
     async logout() {
       const api = useApi('auth')
@@ -69,7 +92,11 @@ export const useAuthStore = defineStore('auth', {
     },
     clear() {
       this.user = null
+      this.token = null
+      this.tenant = null
       sessionStorage.removeItem('rp-mock-session')
+      sessionStorage.removeItem(STORAGE_KEY)
+      useBrand().refreshBrand()
     },
   },
 })

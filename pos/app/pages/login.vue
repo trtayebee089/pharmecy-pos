@@ -97,7 +97,7 @@ onMounted(() => {
         <p data-form-item class="mt-1.5 text-sm text-slate-500">Sign in with your staff account to open the counter.</p>
 
         <form class="mt-8 space-y-4" @submit.prevent="submit">
-          <div data-form-item><UiInput v-model="username" label="Username or email" :icon="User" autocomplete="username" size="lg" /></div>
+          <div data-form-item><UiInput v-model="username" label="Phone or email" :icon="User" autocomplete="username" size="lg" /></div>
           <div data-form-item>
             <UiInput v-model="password" label="Password" :icon="Lock" :type="show ? 'text' : 'password'" autocomplete="current-password" size="lg" :error="error">
               <template #suffix>

@@ -49,7 +49,7 @@ class AdminController extends Controller
         $pw = $request->validate(['password' => ['required', 'string', Password::min(8)]])['password'];
         $user = DB::transaction(function () use ($d, $pw) {
             $user = User::create([
-                'name' => trim($d['name']), 'username' => $d['username'], 'email' => $d['email'] ?: $d['username'].'@users.invalid',
+                'name' => trim($d['name']), 'username' => $d['username'], 'email' => ($d['email'] ?? null) ?: null, 'phone' => $d['phone'] ?? null,
                 'password' => $pw, 'must_change_password' => true, 'is_active' => true,
             ]);
             $this->applyAccess($user, $d);
@@ -72,7 +72,11 @@ class AdminController extends Controller
             $this->assertNotLastAdmin($user);
         }
         DB::transaction(function () use ($user, $d) {
-            $user->update(['name' => trim($d['name']), 'username' => $d['username'], 'email' => $d['email'] ?: $user->email]);
+            $user->update([
+                'name' => trim($d['name']), 'username' => $d['username'],
+                'email' => ($d['email'] ?? null) ?: ($this->hasRealEmail($user->email) ? $user->email : null),
+                'phone' => array_key_exists('phone', $d) ? $d['phone'] : $user->phone,
+            ]);
             $this->applyAccess($user, $d);
         });
         AuditLog::record($request->user()->id, 'user.updated', 'user', $user->id, ['role' => $d['role'], 'warehouses' => $d['warehouses']], $request);
@@ -229,6 +233,8 @@ class AdminController extends Controller
             'name' => ['required', 'string', 'max:120'], 'type' => ['required', 'in:store,warehouse'],
             'address' => ['nullable', 'string', 'max:255'], 'phone' => ['nullable', 'string', 'max:30'],
             'invoiceHeader' => ['nullable', 'string', 'max:500'], 'invoiceFooter' => ['nullable', 'string', 'max:500'], 'isActive' => ['nullable', 'boolean'],
+            // Map position of the branch: the "store" marker for riders and the start of each delivery.
+            'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:-90,90'], 'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
         ], ['code.regex' => 'Use capital letters and digits only (it appears in document numbers).']);
         if ($warehouse?->exists && $warehouse->code !== $d['code'] && Sale::where('warehouse_id', $warehouse->id)->exists()) {
             throw ValidationException::withMessages(['code' => 'This branch already has documents; its code cannot change.']);
@@ -237,7 +243,8 @@ class AdminController extends Controller
             throw ValidationException::withMessages(['isActive' => 'At least one branch must stay active.']);
         }
         $attrs = ['code' => $d['code'], 'name' => trim($d['name']), 'type' => $d['type'], 'address' => $d['address'] ?? null, 'phone' => $d['phone'] ?? null,
-            'invoice_header' => $d['invoiceHeader'] ?? null, 'invoice_footer' => $d['invoiceFooter'] ?? null, 'is_active' => $d['isActive'] ?? true];
+            'invoice_header' => $d['invoiceHeader'] ?? null, 'invoice_footer' => $d['invoiceFooter'] ?? null, 'is_active' => $d['isActive'] ?? true,
+            'latitude' => $d['latitude'] ?? null, 'longitude' => $d['longitude'] ?? null];
         $created = ! $warehouse?->exists;
         $warehouse = DB::transaction(function () use ($warehouse, $attrs, $created) {
             $w = $created ? Warehouse::create($attrs) : tap($warehouse)->update($attrs);
@@ -362,10 +369,19 @@ class AdminController extends Controller
         $d = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'username' => ['required', 'string', 'min:3', 'max:50', 'regex:/^[a-z0-9._-]+$/', Rule::unique('users', 'username')->ignore($user?->id)],
-            'email' => ['nullable', 'email', 'max:120', Rule::unique('users', 'email')->ignore($user?->id)],
+            // A new user needs an email or a phone (the platform sign-in); an existing one keeps what they have.
+            'email' => array_merge(
+                ['nullable', 'email', 'max:120', Rule::unique('users', 'email')->ignore($user?->id)],
+                $user && ($this->hasRealEmail($user->email) || $user->phone) ? [] : ['required_without:phone'],
+            ),
+            'phone' => ['nullable', 'string', 'max:30'],
             'role' => ['required', 'string', Rule::exists('roles', 'name')],
             'warehouses' => ['required', 'array', 'min:1'], 'warehouses.*' => ['required'],
-        ]);
+        ], ['email.required_without' => 'Enter an email or a phone number: staff sign in with one of them.']);
+        if (filled($d['phone'] ?? null)) {
+            $d['phone'] = CustomerController::normalizePhone($d['phone'])
+                ?? throw ValidationException::withMessages(['phone' => 'Enter a valid Bangladeshi mobile number.']);
+        }
         $d['warehouseIds'] = collect($d['warehouses'])->map(function ($w) {
             $found = Warehouse::where('id', is_numeric($w) ? (int) $w : 0)->orWhere('name', $w)->orWhere('code', $w)->orWhere('name', 'like', '%'.$w)->value('id');
 
@@ -440,7 +456,7 @@ class AdminController extends Controller
     {
         return [
             'id' => $u->id, 'name' => $u->name, 'username' => $u->username,
-            'email' => str_ends_with((string) $u->email, '@users.invalid') ? '' : (string) $u->email,
+            'email' => str_ends_with((string) $u->email, '@users.invalid') ? '' : (string) $u->email, 'phone' => (string) $u->phone,
             'role' => $u->roles->first()?->name ?? 'No role', 'warehouses' => $u->warehouses->pluck('name')->values()->all(),
             'isActive' => $u->is_active, 'lastLoginAt' => $u->last_login_at?->toIso8601String(), 'mustChangePassword' => $u->must_change_password,
         ];
@@ -451,6 +467,7 @@ class AdminController extends Controller
         return [
             'id' => $w->id, 'code' => $w->code, 'name' => $w->name, 'type' => $w->type, 'address' => (string) $w->address, 'phone' => (string) $w->phone,
             'invoiceHeader' => (string) $w->invoice_header, 'invoiceFooter' => (string) $w->invoice_footer, 'isActive' => $w->is_active,
+            'latitude' => $w->latitude, 'longitude' => $w->longitude,
         ];
     }
 }
