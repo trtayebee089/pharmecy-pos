@@ -16,6 +16,12 @@ abstract class TenantDatabases
     /** The value for the `tenant` connection's `database` key. */
     abstract public function connectionName(string $name): string;
 
+    /** These databases as seen through a pharmacy's own database login; the same when it has none. */
+    public function as(?string $username, ?string $password): static
+    {
+        return $this;
+    }
+
     protected function guard(string $name): void
     {
         if (! preg_match('/^[a-z0-9_]+$/', $name)) {

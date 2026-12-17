@@ -22,7 +22,7 @@ class TenantContext
 
     private ?Tenant $current = null;
 
-    /** @var array{prefix: string, local: string, public: string, publicUrl: ?string, mail: array<string, mixed>} */
+    /** @var array{prefix: string, local: string, public: string, publicUrl: ?string, mail: array<string, mixed>, dbUser: mixed, dbPassword: mixed} */
     private array $original;
 
     public function __construct(private TenantDatabases $databases)
@@ -33,6 +33,8 @@ class TenantContext
             'public' => (string) config('filesystems.disks.public.root'),
             'publicUrl' => config('filesystems.disks.public.url'),
             'mail' => (array) config('mail'),
+            'dbUser' => config('database.connections.tenant.username'),
+            'dbPassword' => config('database.connections.tenant.password'),
         ];
     }
 
@@ -43,7 +45,12 @@ class TenantContext
 
     public function initialize(Tenant $tenant): void
     {
-        $this->useDatabase($this->databaseFor($tenant));
+        // Its own database login where the hosting gives each database one, else the shared one.
+        $this->useDatabase(
+            $this->databaseFor($tenant),
+            filled($tenant->db_username) ? $tenant->db_username : $this->original['dbUser'],
+            filled($tenant->db_username) ? $tenant->db_password : $this->original['dbPassword'],
+        );
         $this->useCachePrefix("t{$tenant->id}_");
         $this->useDisks(
             storage_path("app/tenants/{$tenant->id}/private"),
@@ -60,7 +67,7 @@ class TenantContext
 
     public function end(): void
     {
-        $this->useDatabase(self::NO_PHARMACY);
+        $this->useDatabase(self::NO_PHARMACY, $this->original['dbUser'], $this->original['dbPassword']);
         $this->useCachePrefix($this->original['prefix']);
         $this->useDisks($this->original['local'], $this->original['public'], $this->original['publicUrl']);
         URL::useOrigin(null);
@@ -134,10 +141,12 @@ class TenantContext
         return $name === ':memory:' ? $name : $this->databases->connectionName($name);
     }
 
-    private function useDatabase(string $database): void
+    private function useDatabase(string $database, mixed $username, mixed $password): void
     {
-        if (config('database.connections.tenant.database') !== $database) {
-            config(['database.connections.tenant.database' => $database]);
+        $wanted = ['database' => $database, 'username' => $username, 'password' => $password];
+        $now = array_map(fn (string $key) => config("database.connections.tenant.{$key}"), array_combine(array_keys($wanted), array_keys($wanted)));
+        if ($now !== $wanted) {
+            config(['database.connections.tenant' => [...(array) config('database.connections.tenant'), ...$wanted]]);
             DB::purge('tenant');
         }
         DB::setDefaultConnection('tenant');
