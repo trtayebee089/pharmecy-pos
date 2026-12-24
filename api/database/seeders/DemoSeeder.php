@@ -29,13 +29,18 @@ use RuntimeException;
 
 /**
  * DEVELOPMENT DEMO DATA. Mirrors the Nuxt mock catalogue (pos/app/mocks/seed.ts)
- * so the UI looks the same against the real API. Refuses to run in production.
+ * so the UI looks the same against the real API. In production it refuses every
+ * pharmacy except the one coded `demo`, and there it adds no sign-ins, branches or
+ * riders, and uses phone numbers that cannot exist (010…), so no one is ever texted.
  *
  * Demo logins (local only): admin / password, cashier / password, store / password.
  * Customers are fictional generated names; no legacy customer data is used.
  */
 class DemoSeeder extends Seeder
 {
+    /** The only pharmacy that may get demo data on the live server. */
+    public const LIVE_PHARMACY = 'demo';
+
     // [brand, strength, generic, form, manufacturer, piece price, pieces/strip, strips/box]
     private const TABLETS = [
         ['Napa', '500 mg', 'Paracetamol', 'Tablet', 'Beximco Pharmaceuticals', 1.2, 10, 20],
@@ -97,40 +102,48 @@ class DemoSeeder extends Seeder
 
     public function run(StockLedger $stock): void
     {
-        if (app()->isProduction()) {
-            throw new RuntimeException('DemoSeeder must never run in production.');
+        $live = app()->isProduction();
+        if ($live && tenant()?->code !== self::LIVE_PHARMACY) {
+            throw new RuntimeException('DemoSeeder must never run in production, except in the pharmacy coded "'.self::LIVE_PHARMACY.'".');
         }
         $this->call(DatabaseSeeder::class);
         // One transaction: SQLite commits per statement otherwise and seeding takes minutes.
-        DB::transaction(fn () => $this->seed($stock));
+        DB::transaction(fn () => $this->seed($stock, $live));
     }
 
-    private function seed(StockLedger $stock): void
+    private function seed(StockLedger $stock, bool $live): void
     {
         mt_srand(20261123);
 
-        $dhk = Warehouse::updateOrCreate(['code' => 'DHK1'], ['name' => 'Red Pharma · Dhanmondi', 'type' => 'store']);
-        $utr = Warehouse::updateOrCreate(['code' => 'UTR1'], ['name' => 'Red Pharma · Uttara', 'type' => 'store']);
-        foreach ([$dhk, $utr] as $wh) {
+        if ($live) {
+            $dhk = Warehouse::where('code', 'MAIN')->firstOrFail();
+            $branches = [$dhk];
+        } else {
+            $dhk = Warehouse::updateOrCreate(['code' => 'DHK1'], ['name' => 'Red Pharma · Dhanmondi', 'type' => 'store']);
+            $utr = Warehouse::updateOrCreate(['code' => 'UTR1'], ['name' => 'Red Pharma · Uttara', 'type' => 'store']);
+            $branches = [$dhk, $utr];
+        }
+        foreach ($branches as $wh) {
             foreach (['Counter 1', 'Counter 2'] as $counter) {
                 CashRegister::firstOrCreate(['warehouse_id' => $wh->id, 'name' => $counter]);
             }
         }
 
-        $users = [['admin', 'Admin User', 'Admin'], ['cashier', 'Counter Cashier', 'Cashier'], ['store', 'Store Keeper', 'Inventory']];
+        // These share a known password: never on the live server.
+        $users = $live ? [] : [['admin', 'Admin User', 'Admin'], ['cashier', 'Counter Cashier', 'Cashier'], ['store', 'Store Keeper', 'Inventory']];
         foreach ($users as [$username, $name, $role]) {
             $u = User::updateOrCreate(['username' => $username], [
                 'name' => $name, 'email' => "$username@example.test", 'password' => 'password', 'default_warehouse_id' => $dhk->id,
             ]);
             $u->syncRoles([$role]);
-            $u->warehouses()->sync($role === 'Admin' ? [$dhk->id, $utr->id] : [$dhk->id]);
+            $u->warehouses()->sync($role === 'Admin' ? collect($branches)->pluck('id')->all() : [$dhk->id]);
         }
 
         // Delivery: a few Dhaka zones and two riders (demo only).
         foreach ([['Dhanmondi', 60, 1000], ['Mohammadpur', 70, 1000], ['Uttara', 100, 1500], ['Gulshan', 90, 1500], ['Mirpur', 80, 1200]] as [$thana, $rate, $free]) {
             ShippingZone::firstOrCreate(['division' => 'Dhaka', 'district' => 'Dhaka', 'thana' => $thana], ['rate' => $rate, 'free_shipping_min' => $free, 'partner' => 'own_rider']);
         }
-        foreach ([['Rasel Mia', '01711000001'], ['Jamal Uddin', '01811000002']] as [$name, $phone]) {
+        foreach ($live ? [] : [['Rasel Mia', '01711000001'], ['Jamal Uddin', '01811000002']] as [$name, $phone]) {
             Rider::firstOrCreate(['phone' => $phone], ['name' => $name, 'status' => 'active']);
         }
 
@@ -142,7 +155,7 @@ class DemoSeeder extends Seeder
         $keeper = Designation::firstOrCreate(['department_id' => $store->id, 'name' => 'Store keeper']);
         foreach ([['EMP-001', 'Sabbir Hasan', $counter, $pharmacist, 32000], ['EMP-002', 'Moushumi Akter', $counter, $cashierDesig, 22000], ['EMP-003', 'Rakib Uddin', $store, $keeper, 18000]] as $i => [$code, $name, $dept, $desig, $basic]) {
             Employee::firstOrCreate(['code' => $code], [
-                'name' => $name, 'phone' => '0171200000'.($i + 1), 'department_id' => $dept->id, 'designation_id' => $desig->id,
+                'name' => $name, 'phone' => ($live ? '0100000900' : '0171200000').($i + 1), 'department_id' => $dept->id, 'designation_id' => $desig->id,
                 'join_date' => '2025-01-15', 'basic_salary' => $basic, 'warehouse_id' => $dhk->id,
             ]);
         }
@@ -152,7 +165,7 @@ class DemoSeeder extends Seeder
         }
         $retail = PriceList::where('code', 'retail')->value('id');
         $sku = 0;
-        $make = function (array $row, array $units, string $category, string $skuValue) use ($retail, $dhk, $utr, $stock) {
+        $make = function (array $row, array $units, string $category, string $skuValue) use ($retail, $branches, $stock) {
             [$brand, $strength, $generic, $form, $mfr] = $row;
             $product = Product::create([
                 'sku' => $skuValue, 'name' => $brand, 'strength' => $strength,
@@ -182,7 +195,7 @@ class DemoSeeder extends Seeder
                     'batch_no' => strtoupper(substr($brand, 0, 2)).mt_rand(10, 99).chr(65 + mt_rand(0, 25)).mt_rand(100, 999),
                     'expiry_date' => now()->addDays($days)->toDateString(),
                 ]);
-                foreach ([$dhk, $utr] as $wh) {
+                foreach ($branches as $wh) {
                     $stock->move([
                         'warehouse_id' => $wh->id, 'product_id' => $product->id, 'batch_id' => $batch->id,
                         'qty_base' => $b === 0 && mt_rand(0, 99) < 12 ? mt_rand(1, 8) : mt_rand(20, $max),
@@ -216,7 +229,7 @@ class DemoSeeder extends Seeder
         $first = ['Rahim', 'Karim', 'Nusrat', 'Farhana', 'Tanvir', 'Sadia', 'Arif', 'Mitu', 'Rakib', 'Sharmin', 'Imran', 'Jannat'];
         $last = ['Ahmed', 'Hossain', 'Islam', 'Rahman', 'Chowdhury', 'Akter', 'Khan', 'Sarker'];
         for ($i = 0; $i < 20; $i++) {
-            $phone = '01'.[3, 5, 6, 7, 8, 9][mt_rand(0, 5)].mt_rand(10000000, 99999999);
+            $phone = $live ? sprintf('0100000%04d', $i + 1) : '01'.[3, 5, 6, 7, 8, 9][mt_rand(0, 5)].mt_rand(10000000, 99999999);
             if (Customer::where('phone_normalized', $phone)->exists()) {
                 continue;
             }
