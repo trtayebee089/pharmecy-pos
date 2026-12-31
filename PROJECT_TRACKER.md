@@ -3,7 +3,7 @@
 > **Read this first** on any device or Claude account. It says what exists, what was done, what is next, and how to
 > work here. **At the end of every work session, add an entry to the session log (§9).**
 >
-> Last updated: **17 Dec 2026**. This file is in the `pharmecy-pos` repo
+> Last updated: **31 Dec 2026**. This file is in the `pharmecy-pos` repo
 > (`github.com/trtayebee089/pharmecy-pos`). On the office PC the repo is at
 > `D:\01 REDPHARMA\00 CODEBASE\CLAUDE_AUDIT_NEW_VERSION\`. Paths below are relative to the repo root. Paths starting
 > with `../` are folders next to the repo that are **not in this repo** (only on the office PC, or in their own repos).
@@ -20,8 +20,8 @@ It has one database per pharmacy, one shared POS for all pharmacies' staff, and 
 
 | Track | State | Next step |
 |---|---|---|
-| **Pharnix SaaS** (`api/`, `pos/`, `rider-app/`, `web/`, `app/`) | SaaS plan **1 of 7 done** and merged to `main` (tenancy core, shared sign-in). 316 Pest tests pass on SQLite. | **Plan 2: superadmin console + platform database.** Then plans 3 to 7. See §4. |
-| **Shared-hosting deploy** | Branch `feature/shared-hosting-deploy` (9 commits, 15 to 16 Dec) is **not merged yet**. It adds deploy scripts in `deploy/shared-hosting/`. | Review it and open a PR or merge it. |
+| **Pharnix SaaS** (`api/`, `pos/`, `rider-app/`, `web/`, `app/`) | SaaS plan **1 of 7 done** and merged to `main` (tenancy core, shared sign-in). 329 Pest tests pass on SQLite. | **Plan 2: superadmin console + platform database.** Then plans 3 to 7. See §4. |
+| **Shared-hosting deploy** | **Live** on the hivelabsbd.com Hostinger account since 15 Dec 2026, merged to `main` (PR #4). One pharmacy exists: `demo`, with sample data. Guide: `deploy/shared-hosting/README.md`. | Confirm the scheduler cron in hPanel. Storefronts, payment callbacks and courier webhooks need DNS for `*.hivelabsbd.com`. |
 | **MySQL test suite** | Not run since tenancy. The local `redpharma` user has no rights on `redpharma_pos_test_central`. | Grant the rights, then run `php vendor/bin/pest -c phpunit.mysql.xml`. |
 | **Live Red Pharma Android app** (`../app`, its own repo) | **v1.0.5 (build 10)** was submitted to Google Play on 8 Dec 2026 for a full rollout. Status: in review. | Confirm Google approved it. |
 | **Live Red Pharma legacy API**, api.redpharmabd.com | The 8 Dec patch (membership, rewards and reorder routes) is deployed and verified. | Nothing pending. |
@@ -128,7 +128,7 @@ Next to the repo on the office PC (`D:\01 REDPHARMA\00 CODEBASE\`), **not in thi
 1. **SaaS plan 2:** superadmin console and platform database (spec §9, §12).
 2. Plans 3 to 7: plans and modules per pharmacy, billing and invoicing, billing notifications, platform settings,
    customer apps per pharmacy.
-3. Merge `feature/shared-hosting-deploy` after review.
+3. Shared hosting: confirm the scheduler cron, then add DNS for `*.hivelabsbd.com` (the deploy itself is live and merged).
 4. Fix the MySQL test grants and run the MySQL suite.
 5. Small open items: HANDOFF.md §5.
 6. Red Pharma live side: confirm Play approval of 1.0.5 and commit the `../web` changes.
@@ -204,6 +204,16 @@ and `docs/superpowers/plans/` → 5. `docs/rebuild/` → 6. `docs/` (legacy audi
 ## 9. Session log (newest first, one entry per session)
 
 Format: `### YYYY-MM-DD: <device/account>: <topic>`, then 2 to 5 bullets: what was done, what is left, the main files.
+
+### 2026-12-15 to 31: home PC: Pharnix live on shared hosting
+- Deployed to `https://pharnix.hivelabsbd.com` and `https://pharnix-api.hivelabsbd.com` (Cloudflare DNS, SSL, PHP 8.4 for
+  the API folder only). PR #4 merged.
+- Each pharmacy can have its own database login (`tenants:create --db-user=…`, password stored encrypted), because Hostinger
+  gives every database its own MySQL user.
+- Created the `demo` pharmacy and gave it sample data. On the live server `DemoSeeder` only runs in the pharmacy coded
+  `demo`, and adds no logins, riders or real phone numbers.
+- Left: scheduler cron not confirmed, no DNS for `*.hivelabsbd.com`, MySQL test suite still not run, plan 2 not started.
+- Main files: `deploy/shared-hosting/`, `api/app/Tenancy/`, `api/database/seeders/DemoSeeder.php`.
 
 ### 2026-12-17: office PC: project tracker
 - Created this tracker and `CLAUDE.md` (Claude reads and updates this file every session). Pulled `main` (up to
