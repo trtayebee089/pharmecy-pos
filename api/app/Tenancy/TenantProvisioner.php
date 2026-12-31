@@ -56,10 +56,11 @@ class TenantProvisioner
             $this->assertOwnerAvailable($owner);
             // This pharmacy's own failed attempt may have left its database behind: start it again from
             // empty. Any other existing database with that name is never touched (create() refuses it).
-            if ($retry && $this->databases->exists($tenant->database)) {
-                $this->databases->drop($tenant->database);
+            $databases = $this->databases->as($tenant->db_username, $tenant->db_password);
+            if ($retry && $databases->exists($tenant->database)) {
+                $databases->drop($tenant->database);
             }
-            $this->databases->create($tenant->database);
+            $databases->create($tenant->database);
             $password = Str::password(12, symbols: false);
             $this->context->run($tenant, function () use ($tenant, $owner, $password) {
                 Artisan::call('migrate', ['--force' => true]);

@@ -11,7 +11,8 @@ class TenantsCreate extends Command
 {
     protected $signature = 'tenants:create {code : Pharmacy code (website subdomain, lower-case)} {name : Pharmacy name}
         {--owner-name= : Owner full name} {--owner-email= : Owner email} {--owner-phone= : Owner phone}
-        {--trial-days= : Start a trial of this many days}';
+        {--trial-days= : Start a trial of this many days}
+        {--db-user= : Shared hosting: the MySQL user made in the panel for this pharmacy\'s database (asks for its password)}';
 
     protected $description = 'Create a pharmacy: its database, base data and owner (prints a temporary password)';
 
@@ -53,6 +54,11 @@ class TenantsCreate extends Command
                 'code' => $code, 'name' => (string) $this->argument('name'),
                 'trial_ends_at' => $days > 0 ? now()->addDays($days) : null,
             ]);
+        }
+        if ($user = $this->option('db-user')) {
+            // Typed at a hidden prompt (or TENANT_DB_PASSWORD for scripts): never on the command line.
+            $secret = getenv('TENANT_DB_PASSWORD') ?: $this->secret("Password of the database user {$user}");
+            $tenant->update(['db_username' => $user, 'db_password' => (string) $secret]);
         }
         try {
             $password = $provisioner->provision($tenant, $owner);

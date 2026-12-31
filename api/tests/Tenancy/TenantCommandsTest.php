@@ -37,6 +37,15 @@ it('creates a pharmacy from the command line and prints the temporary password o
     expect(Tenant::where('code', 'citymed')->value('status'))->toBe('active');
 });
 
+it('stores the pharmacy database login given with --db-user, asking for its password', function () {
+    $this->artisan('tenants:create', ['code' => 'ownlogin', 'name' => 'Own Login', '--owner-name' => 'Rana', '--owner-email' => 'r@own.test', '--db-user' => 'acct_ph_5'])
+        ->expectsQuestion('Password of the database user acct_ph_5', 'pw$5')
+        ->assertSuccessful();
+
+    $tenant = Tenant::where('code', 'ownlogin')->first();
+    expect([$tenant->db_username, $tenant->db_password])->toBe(['acct_ph_5', 'pw$5']);
+});
+
 it('refuses reserved, malformed and duplicate codes', function (string $code) {
     Tenant::create(['code' => 'taken', 'name' => 'Taken', 'status' => 'active']);
 

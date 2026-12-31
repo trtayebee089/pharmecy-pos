@@ -218,7 +218,7 @@ app database. MySQL notes for new code:
 
 The API dev server runs from the launch config `redpharma-api`
 (`../../.php84/serve-api.cmd`, http://localhost:8000). Demo logins are listed in
-`database/seeders/DemoSeeder.php`; `DemoSeeder` refuses to run in production.
+`database/seeders/DemoSeeder.php`; in production `DemoSeeder` refuses every pharmacy except the one coded `demo`, where it adds no sign-ins or real phone numbers.
 `DatabaseSeeder` only creates reference data (roles, permissions, payment
 methods, price lists, the walk-in customer).
 

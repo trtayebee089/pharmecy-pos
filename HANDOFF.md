@@ -122,7 +122,7 @@ not built: see `docs/rebuild/rebuild-architecture.md`).
   Do **not** point `pos.redpharmabd.com` at the new app until production readiness is verified.
 - No Git history rewrite or force-push without approval. Never overwrite uncommitted user changes.
 - No destructive database changes (migrations are additive).
-- No fake data in production-facing modules (demo data only via `DemoSeeder`, which refuses production).
+- No fake data in production-facing modules (demo data only via `DemoSeeder`, which in production only runs in the pharmacy coded `demo`).
 - Don't mark incomplete features as done. If behaviour is unclear: read code/docs first, then ask.
 - Never copy customer PII from the legacy SQL dump.
 - Never call legacy `GET /update-coupon` or `/migrate` over HTTP (they destroy data / run migrations).
