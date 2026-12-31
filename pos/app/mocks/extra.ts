@@ -5,7 +5,7 @@
  */
 import { customers, products, sales } from './seed'
 import type {
-  AdjustmentSummary, CatalogLookups, PermissionGroup, PosSettings, RegisterSession, Role, SaleDetail, StaffUser, Supplier,
+  AdjustmentSummary, CatalogLookups, PermissionGroup, PosSettings, CashRegister, RegisterSession, Role, SaleDetail, StaffUser, Supplier,
 } from '~/types/domain'
 
 const uniq = (xs: string[]) => [...new Set(xs)].sort().map((name, i) => ({ id: i + 1, name }))
@@ -57,9 +57,14 @@ export function saleDetail(id: number): SaleDetail | null {
 }
 
 const now = Date.now()
+export const registers: CashRegister[] = [
+  { id: 1, name: 'Counter 1', warehouseId: 1, openSessionId: 312 },
+  { id: 2, name: 'Counter 2', warehouseId: 1, openSessionId: null },
+  { id: 3, name: 'Counter 1', warehouseId: 2, openSessionId: null },
+]
 export const sessions: RegisterSession[] = [
   {
-    id: 312, register: 'Counter 1', status: 'open', openedBy: 'Sabbir', openedAt: new Date(now - 6.5 * 3600e3).toISOString(),
+    id: 312, registerId: 1, warehouseId: 1, mine: true, register: 'Counter 1', status: 'open', openedBy: 'Sabbir', openedAt: new Date(now - 6.5 * 3600e3).toISOString(),
     openingFloat: 5000, cashSales: 48_210.5, cashRefunds: 320, cashIn: 0, cashOut: 1200, expectedCash: 51_690.5,
     countedCash: null, difference: null, closedAt: null, nonCash: [{ method: 'bKash', amount: 16_440 }, { method: 'Card', amount: 6_920 }, { method: 'Nagad', amount: 3_150 }],
   },
@@ -69,7 +74,7 @@ export const sessions: RegisterSession[] = [
     const diff = [0, 0, -20, 0, 50, 0, 0, -110, 0][i]!
     const opened = now - (i + 1) * 86400e3 - 9 * 3600e3
     return {
-      id: 311 - i, register: i % 2 ? 'Counter 2' : 'Counter 1', status: 'closed', openedBy: i % 2 ? 'Moushumi' : 'Sabbir',
+      id: 311 - i, registerId: i % 2 ? 2 : 1, warehouseId: 1, mine: false, register: i % 2 ? 'Counter 2' : 'Counter 1', status: 'closed', openedBy: i % 2 ? 'Moushumi' : 'Sabbir',
       openedAt: new Date(opened).toISOString(), openingFloat: 5000, cashSales: sales, cashRefunds: 0, cashIn: 0, cashOut: 1000,
       expectedCash: expected, countedCash: expected + diff, difference: diff, closedAt: new Date(opened + 12 * 3600e3).toISOString(),
       nonCash: [{ method: 'bKash', amount: 12_000 + i * 300 }, { method: 'Card', amount: 4_000 + i * 150 }],

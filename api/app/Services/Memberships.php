@@ -49,7 +49,7 @@ class Memberships
         $sales = (float) DB::table('sales')->where(['customer_id' => $customerId, 'status' => 'completed'])
             ->where('sale_date', '>=', $since)->sum('grand_total');
         $returns = (float) DB::table('sale_returns')->join('sales', 'sales.id', '=', 'sale_returns.sale_id')
-            ->where('sale_returns.customer_id', $customerId)->where('sales.status', 'completed')
+            ->where('sale_returns.customer_id', $customerId)->where(['sales.status' => 'completed', 'sale_returns.status' => 'posted'])
             ->where('sales.sale_date', '>=', $since)->sum('sale_returns.total');
 
         return round($sales - $returns, 2);

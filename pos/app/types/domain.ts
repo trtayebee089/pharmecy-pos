@@ -205,12 +205,18 @@ export interface SaleDetail extends SaleSummary {
   discountTotal: number
   lines: SaleLineDetail[]
   payments: { method: string; amount: number; reference?: string; paidAt: string }[]
-  returns: { number: string; date: string; total: number }[]
+  returns: { number: string; date: string; total: number; status: 'posted' | 'void' }[]
 }
 
 // ---- Cash register ------------------------------------------------------------
+/** A counter (till) of a branch; openSessionId is set while someone has it open. */
+export interface CashRegister { id: number; name: string; warehouseId: number; openSessionId: number | null }
+
 export interface RegisterSession {
   id: number
+  registerId: number
+  warehouseId: number
+  mine: boolean // opened by the signed-in user
   register: string
   status: 'open' | 'closed'
   openedBy: string

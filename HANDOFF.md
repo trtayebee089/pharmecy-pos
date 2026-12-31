@@ -328,7 +328,7 @@ In `pos/.env` the live domains are:
 (everything else still runs on mocks while `NUXT_PUBLIC_USE_MOCKS=true`). A new domain needs three things: its name in
 `ApiDomain` (`pos/app/composables/useApi.ts`), `useApi('<domain>')` in the service, and the name in `.env`.
 
-Still on mocks: the inventory reorder suggestions screen and voiding a sale return. Every other POS screen is live.
+Still on mocks: the inventory reorder suggestions screen. Every other POS screen is live.
 
 ## 5. What needs to be built (suggested order)
 
@@ -372,8 +372,12 @@ Small open items:
 - Transfers can still only target warehouses the user is assigned to (the API now lists every branch at `GET /admin/warehouses`).
 - Admin: production needs a real mailer for temporary passwords; server-side printing (PrintNode, network printers) and the
   SMS-after-sale switch are stored but not wired; with no email on file the admin hands the temporary password over.
-- Voiding a sale return (`/sales/returns` row action) still runs on mocks; the API has no sale-return void yet.
-- Register page always opens register id 1 (`pos/app/pages/finance/registers.vue`); the API has `GET /cash-registers` for a picker.
+- Voiding a sale return (`POST /sale-returns/{id}/void`, permission `sales.void`) reverses the whole return: stock, refund,
+  customer balance and points. Same window as voiding a sale (its register session still open, or the same day when there
+  was none), and only while the restocked pieces are still in their batches. Imported returns cannot be voided. Anything
+  that sums `sale_returns` must filter on `status = 'posted'`.
+- The register page lists the current branch's registers; `warehouses.manage` can add one (`POST /cash-registers`). A new
+  pharmacy starts with "Counter 1". Registers cannot be renamed or removed yet.
 - Decide whether selling requires an open register.
 - HR: payroll is paid from one account per run; salary expense is booked to the first active branch (no per-branch
   split yet); attendance has no check-in device integration (entered on the Attendance page).

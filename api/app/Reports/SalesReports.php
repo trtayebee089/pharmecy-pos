@@ -165,10 +165,10 @@ class SalesReports
 
         $sales = $byDay(DB::table('sales')->where('status', 'completed')->whereIn('warehouse_id', $warehouseIds)->whereBetween('sale_date', $range), 'sale_date',
             'COUNT(*) AS invoices, SUM(subtotal) AS gross, SUM(line_discount_total + order_discount_total) AS discounts, SUM(cost_total) AS cogs');
-        $returns = $byDay(DB::table('sale_returns')->whereIn('warehouse_id', $warehouseIds)->whereBetween('created_at', $range), 'created_at', 'SUM(total) AS v');
+        $returns = $byDay(DB::table('sale_returns')->where('status', 'posted')->whereIn('warehouse_id', $warehouseIds)->whereBetween('created_at', $range), 'created_at', 'SUM(total) AS v');
         $restocked = $byDay(DB::table('sale_return_items as ri')->join('sale_returns as r', 'r.id', '=', 'ri.sale_return_id')
             ->join('sale_item_batches as sib', 'sib.id', '=', 'ri.sale_item_batch_id')->whereIn('r.warehouse_id', $warehouseIds)
-            ->whereBetween('r.created_at', $range)->where('ri.restock', true), 'r.created_at', 'SUM(ri.qty_base * sib.unit_cost) AS v');
+            ->where('r.status', 'posted')->whereBetween('r.created_at', $range)->where('ri.restock', true), 'r.created_at', 'SUM(ri.qty_base * sib.unit_cost) AS v');
         $purchases = $byDay(DB::table('purchases')->where('status', 'received')->whereIn('warehouse_id', $warehouseIds)->whereBetween('received_at', $range), 'received_at', 'SUM(grand_total) AS v');
         $entries = DB::table('finance_entries')->where('status', 'posted')->whereIn('warehouse_id', $warehouseIds)
             ->whereBetween('entry_date', [$start->toDateString(), $end->toDateString()])

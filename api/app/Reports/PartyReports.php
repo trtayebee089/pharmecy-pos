@@ -248,7 +248,7 @@ class PartyReports
             ->whereBetween('x.sale_date', $s->range())->whereIn('x.status', ['completed', 'void'])
             ->get(['x.cashier_id', 'u.name', 'x.status', 'x.grand_total', 'x.session_id'])
             ->filter(fn ($x) => ! $register || ($registers[$x->session_id] ?? null) === $register);
-        $returns = DB::table('sale_returns')->whereIn('warehouse_id', $s->warehouseIds)->whereBetween('created_at', $s->range())
+        $returns = DB::table('sale_returns')->where('status', 'posted')->whereIn('warehouse_id', $s->warehouseIds)->whereBetween('created_at', $s->range())
             ->groupBy('created_by')->selectRaw('created_by, COUNT(*) AS n')->pluck('n', 'created_by');
         $sessions = DB::table('cash_register_sessions as cs')->join('cash_registers as r', 'r.id', '=', 'cs.cash_register_id')
             ->whereIn('r.warehouse_id', $s->warehouseIds)->where('cs.status', 'closed')->whereBetween('cs.closed_at', $s->range())

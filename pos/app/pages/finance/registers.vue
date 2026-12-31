@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { gsap } from 'gsap'
-import { Banknote, Lock, LockOpen, Clock, ArrowDownLeft, ArrowUpRight, Smartphone, CheckCircle2, AlertTriangle, Printer } from 'lucide-vue-next'
-import type { RegisterSession } from '~/types/domain'
+import { Banknote, Lock, LockOpen, Clock, ArrowDownLeft, ArrowUpRight, Smartphone, CheckCircle2, AlertTriangle, Printer, Plus, Store } from 'lucide-vue-next'
+import type { CashRegister, RegisterSession } from '~/types/domain'
 const { brand } = useBrand()
 
 definePageMeta({ title: 'Cash registers' })
 const api = useRegisterApi()
 const toast = useToast()
+const auth = useAuthStore()
 
 // ---- Session history actions (closed sessions are read-only) ----
 const viewingSession = ref<RegisterSession | null>(null)
@@ -29,34 +30,71 @@ function printZReport(s: RegisterSession) {
   w.print()
 }
 const sessions = ref<RegisterSession[]>([])
+const registers = ref<CashRegister[]>([]) // of the branch being worked in
+const selectedId = ref<number | null>(null)
 const loading = ref(true)
 const root = ref<HTMLElement | null>(null)
 
 async function load() {
+  const branch = auth.warehouseId
   loading.value = true
-  sessions.value = await api.sessions()
-  loading.value = false
+  try {
+    const [s, r] = await Promise.all([api.sessions(branch), api.registers()])
+    if (branch !== auth.warehouseId) return // switched branch meanwhile; a newer load is running
+    sessions.value = s
+    registers.value = r.filter(x => x.warehouseId === branch)
+    // Start on my own open register, else on the first one nobody is using.
+    selectedId.value = (mine.value?.registerId ?? registers.value.find(x => !openOn(x.id))?.id ?? registers.value[0]?.id) ?? null
+  }
+  catch (e: any) { toast.error('Could not load the registers', e?.message) }
+  finally { if (branch === auth.warehouseId) loading.value = false }
   await nextTick()
   revealStagger(root.value?.querySelectorAll('[data-reveal]') ?? [], { stagger: 0.07 })
   const pulse = root.value?.querySelector('[data-pulse]')
   if (pulse && !prefersReducedMotion()) gsap.to(pulse, { scale: 1.6, opacity: 0, duration: 1.4, repeat: -1, ease: 'power1.out' })
 }
 onMounted(load)
-const current = computed(() => sessions.value.find(s => s.status === 'open') ?? null)
+watch(() => auth.warehouseId, load)
+const openOn = (registerId: number) => sessions.value.find(s => s.status === 'open' && s.registerId === registerId) ?? null
+const mine = computed(() => sessions.value.find(s => s.status === 'open' && s.mine) ?? null)
+const selected = computed(() => registers.value.find(r => r.id === selectedId.value) ?? null)
+const current = computed(() => selected.value ? openOn(selected.value.id) : null)
+// Same rule as the API: the cashier who opened it, or a manager.
+const canUse = computed(() => !!current.value && (current.value.mine || auth.can('sales.void')))
 const history = computed(() => sessions.value.filter(s => s.status === 'closed'))
 
 // ---- Open ----
 const openFloat = ref(5000)
 const opening = ref(false)
 async function openRegister() {
+  if (!selected.value) return
   opening.value = true
   try {
-    const s = await api.open(1, Number(openFloat.value) || 0)
+    const s = await api.open(selected.value, Number(openFloat.value) || 0)
     sessions.value.unshift(s)
-    toast.success('Register opened', `Float ${money(s.openingFloat)}`)
+    toast.success(`${s.register} opened`, `Float ${money(s.openingFloat)}`)
   }
   catch (e: any) { toast.error('Register not opened', e?.message) }
   finally { opening.value = false }
+}
+
+// ---- Add a register to this branch ----
+const addOpen = ref(false)
+const newName = ref('')
+const adding = ref(false)
+function startAdd() { newName.value = `Counter ${registers.value.length + 1}`; addOpen.value = true }
+async function addRegister() {
+  if (!newName.value.trim()) return
+  adding.value = true
+  try {
+    const r = await api.createRegister(auth.warehouseId, newName.value.trim())
+    registers.value.push(r)
+    selectedId.value = r.id
+    addOpen.value = false
+    toast.success('Register added', r.name)
+  }
+  catch (e: any) { toast.error('Register not added', e?.message) }
+  finally { adding.value = false }
 }
 
 // ---- Close with denomination count ----
@@ -128,7 +166,25 @@ const elapsed = (iso: string) => {
 
 <template>
   <div ref="root">
-    <UiPageHeader title="Cash registers" description="Open with a float, sell, then close by counting the drawer. Differences are recorded, never edited away." />
+    <UiPageHeader title="Cash registers" description="Open with a float, sell, then close by counting the drawer. Differences are recorded, never edited away.">
+      <UiButton v-if="auth.can('warehouses.manage')" :icon="Plus" :disabled="loading" @click="startAdd">Add register</UiButton>
+    </UiPageHeader>
+
+    <!-- Registers of this branch -->
+    <div v-if="!loading && registers.length" class="mb-5 flex flex-wrap gap-2" role="group" aria-label="Registers in this branch">
+      <button
+        v-for="r in registers" :key="r.id" type="button" :aria-pressed="r.id === selectedId"
+        class="flex items-center gap-2.5 rounded-xl border bg-white px-4 py-2.5 text-left transition"
+        :class="r.id === selectedId ? 'border-brand-500 ring-2 ring-brand-100' : 'border-slate-200 hover:border-slate-300'"
+        @click="selectedId = r.id"
+      >
+        <Store class="size-4 shrink-0" :class="openOn(r.id) ? 'text-emerald-600' : 'text-slate-400'" />
+        <span>
+          <span class="block text-sm font-semibold text-ink">{{ r.name }}</span>
+          <span class="block text-xs text-slate-500">{{ openOn(r.id) ? (openOn(r.id)!.mine ? 'Open · you' : `Open · ${openOn(r.id)!.openedBy}`) : 'Free' }}</span>
+        </span>
+      </button>
+    </div>
 
     <div v-if="loading" class="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"><div class="skeleton h-80" /><div class="skeleton h-80" /></div>
 
@@ -171,19 +227,26 @@ const elapsed = (iso: string) => {
             </ul>
           </div>
         </div>
-        <div class="flex justify-end gap-2 border-t border-slate-100 p-4">
+        <p v-if="!canUse" class="border-t border-slate-100 p-4 text-center text-sm text-slate-500">Only {{ current.openedBy }} or a manager can use this register.</p>
+        <div v-else class="flex flex-wrap justify-end gap-2 border-t border-slate-100 p-4">
           <UiButton :icon="ArrowDownLeft" @click="startMove('cash_in')">Cash in</UiButton>
           <UiButton :icon="ArrowUpRight" @click="startMove('cash_out')">Cash out</UiButton>
           <UiButton variant="primary" :icon="Lock" magnetic @click="startClose">Close & count</UiButton>
         </div>
       </div>
 
+      <!-- Branch without registers -->
+      <div v-else-if="!selected" class="card" data-reveal>
+        <UiEmptyState :icon="Store" title="No registers in this branch" :description="auth.can('warehouses.manage') ? 'Add one to start selling at the counter.' : 'Ask a manager to add one.'" />
+      </div>
+
       <!-- No open session -->
       <div v-else class="card p-8 text-center" data-reveal>
         <div class="mx-auto grid size-16 place-items-center rounded-2xl bg-brand-50 text-brand-700"><LockOpen class="size-7" /></div>
-        <h2 class="mt-4 font-display text-xl font-extrabold">No open register</h2>
-        <p class="mt-1 text-sm text-slate-500">Open a session to start selling at the counter.</p>
-        <div class="mx-auto mt-6 flex max-w-xs items-end gap-2">
+        <h2 class="mt-4 font-display text-xl font-extrabold">{{ selected.name }} is free</h2>
+        <p v-if="mine" class="mt-1 text-sm text-slate-500">You already have {{ mine.register }} open. Close it before opening another.</p>
+        <p v-else class="mt-1 text-sm text-slate-500">Open a session to start selling at the counter.</p>
+        <div v-if="!mine" class="mx-auto mt-6 flex max-w-xs items-end gap-2">
           <div class="flex-1"><UiInput v-model.number="openFloat" type="number" label="Opening float (৳)" :icon="Banknote" /></div>
           <UiButton variant="primary" :loading="opening" @click="openRegister">Open</UiButton>
         </div>
@@ -219,6 +282,14 @@ const elapsed = (iso: string) => {
         <UiButton variant="ghost" @click="sessionOpen = false">Close</UiButton>
       </template>
     </UiDrawer>
+
+    <UiModal v-model="addOpen" title="Add register" :description="`A new counter in ${auth.warehouse?.name ?? 'this branch'}.`" size="sm" :dismissible="!adding">
+      <UiInput v-model="newName" label="Name" placeholder="e.g. Counter 2" @keyup.enter="addRegister" />
+      <template #footer>
+        <UiButton variant="ghost" @click="addOpen = false">Cancel</UiButton>
+        <UiButton variant="primary" :loading="adding" :disabled="newName.trim().length < 2" @click="addRegister">Add</UiButton>
+      </template>
+    </UiModal>
 
     <UiModal v-model="moveOpen" :title="move.type === 'cash_in' ? 'Cash in' : 'Cash out'" :description="move.type === 'cash_in' ? 'Money added to the drawer, e.g. change float top-up.' : 'Money taken from the drawer, e.g. petty expense or bank deposit.'" size="sm" :dismissible="!moving">
       <div class="space-y-4">

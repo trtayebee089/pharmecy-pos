@@ -2,6 +2,7 @@
 
 namespace App\Tenancy;
 
+use App\Models\CashRegister;
 use App\Models\Central\Domain;
 use App\Models\Central\Tenant;
 use App\Models\Central\TenantLogin;
@@ -67,6 +68,7 @@ class TenantProvisioner
                 Artisan::call('db:seed', ['--class' => DatabaseSeeder::class, '--force' => true]);
 
                 $branch = Warehouse::create(['code' => 'MAIN', 'name' => $tenant->name]);
+                CashRegister::create(['warehouse_id' => $branch->id, 'name' => 'Counter 1']);
                 $user = User::create([
                     'name' => $owner['name'], 'username' => $tenant->code,
                     'email' => $owner['email'] ?? null, 'phone' => $owner['phone'] ?? null,

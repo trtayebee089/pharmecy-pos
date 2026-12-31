@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\Account;
+use App\Models\AccountTransaction;
 use App\Models\CashRegister;
 use App\Models\CashRegisterSession;
 use App\Models\Customer;
@@ -7,6 +9,11 @@ use App\Models\PartyLedgerEntry;
 use App\Models\Payment;
 use App\Models\Sale;
 use App\Models\SaleItemBatch;
+use App\Models\SaleReturn;
+use App\Models\Warehouse;
+use App\Reports\SalesReports;
+use App\Services\Finance;
+use Illuminate\Support\Str;
 
 function register(string $name = 'Counter 1'): CashRegister
 {
@@ -206,4 +213,157 @@ it('rejects batch lines from another sale and needs the returns permission', fun
     ], ['Idempotency-Key' => 'x4'])->assertForbidden();
 
     expect(CashRegisterSession::count())->toBe(0);
+});
+
+// ---------------------------------------------------------------- voiding a return
+
+function returnOf($test, $user, int $saleId, int $qty, string $key, string $refund = 'cash', bool $restock = true): int
+{
+    return $test->actingAs($user)->postJson("/api/pos/v1/sales/$saleId/returns", [
+        'items' => [['saleItemBatchId' => SaleItemBatch::whereHas('batch')->latest('id')->first()->id, 'qtyBase' => $qty, 'restock' => $restock]],
+        'refundMethod' => $refund, 'reason' => 'Changed mind',
+    ], ['Idempotency-Key' => $key])->assertCreated()->json('id');
+}
+
+function voidReturn($test, $user, int $id, string $reason = 'Entered by mistake')
+{
+    return $test->actingAs($user)->postJson("/api/pos/v1/sale-returns/$id/void", ['reason' => $reason]);
+}
+
+it('voids a cash return: stock, drawer, account and customer balance go back to before it', function () {
+    $t = tabletWithStock([['A1', day(200), 100, 1.0]]);
+    $manager = posUser('Manager');
+    $sessionId = openSession($this, $manager, 100)->json('id');
+    $cash = Account::where('type', 'cash')->value('id');
+    $inCash = fn () => round((float) AccountTransaction::where(['account_id' => $cash, 'direction' => 'in'])->sum('amount')
+        - (float) AccountTransaction::where(['account_id' => $cash, 'direction' => 'out'])->sum('amount'), 2);
+    $saleId = saleOf($this, $manager, [['productId' => $t['product']->id, 'unitId' => $t['strip']->id, 'qty' => 2]], [['method' => 'cash', 'amount' => 40]], 's');
+    $before = $inCash();
+    $id = returnOf($this, $manager, $saleId, 10, 'r');
+    expect(stockOf($t['batches'][0]))->toBe(90)->and($inCash())->toBe($before - 20);
+
+    voidReturn($this, $manager, $id)->assertOk()->assertJsonPath('status', 'void')->assertJsonPath('voidReason', 'Entered by mistake');
+
+    expect(stockOf($t['batches'][0]))->toBe(80)
+        ->and(SaleItemBatch::first()->returned_qty_base)->toBe(0)
+        ->and($inCash())->toBe($before)
+        ->and(customerBalance(walkIn()->id))->toBe(0.0);
+    $this->getJson('/api/pos/v1/cash-registers/sessions')->assertJsonPath('0.id', $sessionId)
+        ->assertJsonPath('0.cashRefunds', 0)->assertJsonPath('0.expectedCash', 140);
+
+    voidReturn($this, $manager, $id)->assertJsonValidationErrors('saleReturn'); // only once
+    expect(stockOf($t['batches'][0]))->toBe(80);
+});
+
+it('takes the store credit back when a credit return is voided, and leaves written-off stock alone', function () {
+    $t = tabletWithStock([['A1', day(200), 100, 1.0]]);
+    $manager = posUser('Manager');
+    $customer = Customer::create(['code' => 'C-0200', 'name' => 'Regular', 'phone_normalized' => '01811111111']);
+    $saleId = saleOf($this, $manager, [['productId' => $t['product']->id, 'unitId' => $t['strip']->id, 'qty' => 1]], [['method' => 'cash', 'amount' => 20]], 's', $customer->id);
+    $id = returnOf($this, $manager, $saleId, 5, 'r', 'credit', restock: false);
+    expect(customerBalance($customer->id))->toBe(-10.0);
+
+    voidReturn($this, $manager, $id)->assertOk();
+
+    expect(customerBalance($customer->id))->toBe(0.0)->and(stockOf($t['batches'][0]))->toBe(90);
+});
+
+it('lets the items be returned again, or the sale be voided, after a return is voided', function () {
+    $t = tabletWithStock([['A1', day(200), 100, 1.0]]);
+    $manager = posUser('Manager');
+    $saleId = saleOf($this, $manager, [['productId' => $t['product']->id, 'unitId' => $t['strip']->id, 'qty' => 1]], [['method' => 'cash', 'amount' => 20]], 's');
+    voidReturn($this, $manager, returnOf($this, $manager, $saleId, 10, 'r1'))->assertOk();
+
+    $second = returnOf($this, $manager, $saleId, 10, 'r2');
+    expect((float) SaleReturn::find($second)->total)->toBe(20.0); // full refund again, not capped by the void one
+    voidReturn($this, $manager, $second)->assertOk();
+
+    $this->postJson("/api/pos/v1/sales/$saleId/void", ['reason' => 'All wrong'])->assertOk();
+    expect(stockOf($t['batches'][0]))->toBe(100);
+});
+
+it('refuses to void a return when the restocked pieces were sold, the register is closed or the day has passed', function () {
+    $t = tabletWithStock([['A1', day(200), 10, 1.0]]);
+    $manager = posUser('Manager');
+    $strip = [['productId' => $t['product']->id, 'unitId' => $t['strip']->id, 'qty' => 1]];
+    $id = returnOf($this, $manager, saleOf($this, $manager, $strip, [['method' => 'cash', 'amount' => 20]], 's1'), 10, 'r1');
+    saleOf($this, $manager, $strip, [['method' => 'cash', 'amount' => 20]], 's2');
+    voidReturn($this, $manager, $id)->assertJsonValidationErrors(['saleReturn' => 'Only 0 of 10']);
+    expect(SaleReturn::find($id)->status)->toBe('posted');
+
+    $t = tabletWithStock([['B1', day(200), 100, 1.0]]);
+    $strip = [['productId' => $t['product']->id, 'unitId' => $t['strip']->id, 'qty' => 1]];
+    $old = returnOf($this, $manager, saleOf($this, $manager, $strip, [['method' => 'cash', 'amount' => 20]], 's3'), 10, 'r3');
+    SaleReturn::whereKey($old)->update(['created_at' => now()->subDay()]);
+    voidReturn($this, $manager, $old)->assertJsonValidationErrors('saleReturn');
+
+    $session = openSession($this, $manager, 100)->json('id');
+    $closed = returnOf($this, $manager, saleOf($this, $manager, $strip, [['method' => 'cash', 'amount' => 20]], 's4'), 10, 'r4');
+    $this->postJson("/api/pos/v1/cash-registers/sessions/$session/close", ['counted_cash' => 100])->assertOk();
+    voidReturn($this, $manager, $closed)->assertJsonValidationErrors('saleReturn');
+});
+
+it('refuses to void a return imported from the old system, whose stock and money never moved here', function () {
+    $t = tabletWithStock([['A1', day(200), 100, 1.0]]);
+    $manager = posUser('Manager');
+    $saleId = saleOf($this, $manager, [['productId' => $t['product']->id, 'unitId' => $t['strip']->id, 'qty' => 1]], [['method' => 'cash', 'amount' => 20]], 's');
+    $legacy = SaleReturn::create([
+        'ulid' => (string) Str::ulid(), 'number' => 'LEGACY-R-1', 'sale_id' => $saleId, 'warehouse_id' => $this->warehouse->id, 'customer_id' => walkIn()->id,
+        'refund_method' => 'cash', 'total' => 20, 'reason' => 'Legacy return', 'created_by' => $manager->id,
+    ]);
+
+    voidReturn($this, $manager, $legacy->id)->assertJsonValidationErrors('saleReturn');
+});
+
+it('only lets a manager of the branch void a return', function () {
+    $t = tabletWithStock([['A1', day(200), 100, 1.0]]);
+    $cashier = posUser();
+    $saleId = saleOf($this, $cashier, [['productId' => $t['product']->id, 'unitId' => $t['strip']->id, 'qty' => 1]], [['method' => 'cash', 'amount' => 20]], 's');
+    $id = returnOf($this, $cashier, $saleId, 5, 'r');
+    $other = Warehouse::create(['code' => 'UTT', 'name' => 'Uttara', 'type' => 'store', 'is_active' => true]);
+
+    voidReturn($this, $cashier, $id)->assertForbidden();
+    voidReturn($this, posUser('Manager', $other), $id)->assertNotFound();
+});
+
+it('leaves void returns out of the profit figures', function () {
+    $t = tabletWithStock([['A1', day(200), 100, 1.0]]);
+    $manager = posUser('Manager');
+    $saleId = saleOf($this, $manager, [['productId' => $t['product']->id, 'unitId' => $t['strip']->id, 'qty' => 2]], [['method' => 'cash', 'amount' => 40]], 's');
+    $figures = fn () => [
+        app(Finance::class)->balanceSheet(day(0))['pnl'],
+        collect(app(SalesReports::class)->monthlySummary([$this->warehouse->id], now()->year, now()->month))->last(),
+    ];
+    $before = $figures();
+    $id = returnOf($this, $manager, $saleId, 10, 'r');
+    expect($figures())->not->toBe($before);
+
+    voidReturn($this, $manager, $id)->assertOk();
+    expect($figures())->toBe($before);
+});
+
+// ---------------------------------------------------------------- more than one register
+
+it('tells each cashier which open session is theirs and filters by branch', function () {
+    [$a, $b] = [posUser(), posUser()];
+    openSession($this, $a)->assertCreated()->assertJsonPath('mine', true);
+
+    $this->actingAs($b)->getJson('/api/pos/v1/cash-registers/sessions?warehouse_id='.$this->warehouse->id)
+        ->assertJsonCount(1)->assertJsonPath('0.mine', false)->assertJsonPath('0.warehouseId', $this->warehouse->id)->assertJsonPath('0.registerId', register()->id);
+    $this->actingAs($b)->getJson('/api/pos/v1/cash-registers/sessions?warehouse_id=999')->assertJsonCount(0);
+
+    $second = register('Counter 2');
+    $this->actingAs($b)->postJson('/api/pos/v1/cash-registers/sessions', ['register_id' => $second->id, 'opening_float' => 0])->assertCreated();
+});
+
+it('adds a register to a branch, with a unique name and the branch permission', function () {
+    $body = ['warehouseId' => $this->warehouse->id, 'name' => ' Counter 2 '];
+    register('Counter 1');
+
+    $this->actingAs(posUser())->postJson('/api/pos/v1/cash-registers', $body)->assertForbidden();
+    $manager = posUser('Manager');
+    $this->actingAs($manager)->postJson('/api/pos/v1/cash-registers', $body)->assertCreated()->assertJsonPath('name', 'Counter 2');
+    $this->actingAs($manager)->postJson('/api/pos/v1/cash-registers', $body)->assertJsonValidationErrors('name');
+    $other = Warehouse::create(['code' => 'UTT', 'name' => 'Uttara', 'type' => 'store', 'is_active' => true]);
+    $this->actingAs($manager)->postJson('/api/pos/v1/cash-registers', ['warehouseId' => $other->id, 'name' => 'X1'])->assertJsonValidationErrors('warehouseId');
 });

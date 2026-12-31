@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Etl\Legacy\LegacyRecords;
 use App\Models\AccountTransaction;
 use App\Models\AuditLog;
 use App\Models\CashRegisterSession;
@@ -14,6 +15,7 @@ use App\Models\Sale;
 use App\Models\SaleItemBatch;
 use App\Models\SaleReturn;
 use App\Models\SaleReturnItem;
+use App\Models\StockBalance;
 use App\Models\User;
 use App\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +33,9 @@ use Illuminate\Validation\ValidationException;
  *   minus already returned. The refund per piece is the line price after line
  *   and order discount. Restocked pieces go back to their batch; others are
  *   written off (they already left stock at the sale).
+ * - Void a return: the whole return, in the same window as voiding a sale, while
+ *   its restocked pieces are still in their batches. Every effect is reversed; the
+ *   return stays on record as void and its items can be returned again.
  */
 class SaleReversalService
 {
@@ -57,7 +62,7 @@ class SaleReversalService
                 // Imported history: its stock and money are already in the opening balances.
                 throw ValidationException::withMessages(['sale' => 'This sale was imported from the old system. Use a return instead.']);
             }
-            if (SaleReturn::where('sale_id', $sale->id)->exists()) {
+            if (SaleReturn::where(['sale_id' => $sale->id, 'status' => 'posted'])->exists()) {
                 throw ValidationException::withMessages(['sale' => 'This sale has returns. Return the remaining items instead of voiding.']);
             }
             if (CustomerPayments::hasCollections($sale->id)) {
@@ -155,7 +160,7 @@ class SaleReversalService
                 $total += $paisa;
                 $lines[] = ['sib' => $sib, 'item' => $item, 'qty' => (int) $it['qtyBase'], 'restock' => (bool) $it['restock'], 'perPiece' => $perPiece, 'paisa' => $paisa];
             }
-            $alreadyReturned = SaleService::paisa(SaleReturn::where('sale_id', $sale->id)->sum('total'));
+            $alreadyReturned = SaleService::paisa(SaleReturn::where(['sale_id' => $sale->id, 'status' => 'posted'])->sum('total'));
             $total = min($total, SaleService::paisa($sale->grand_total) - $alreadyReturned);
 
             $warehouse = Warehouse::findOrFail($sale->warehouse_id);
@@ -193,7 +198,7 @@ class SaleReversalService
             // (not cash), and the points earned on that share are taken back.
             $ratio = (float) $sale->grand_total > 0 ? $total / SaleService::paisa($sale->grand_total) : 0;
             $back = fn (string $kind) => (int) abs(RewardLedgerEntry::where(['source_type' => 'sale_return_'.$kind])
-                ->whereIn('source_id', SaleReturn::where('sale_id', $sale->id)->pluck('id'))->sum('points'));
+                ->whereIn('source_id', SaleReturn::where(['sale_id' => $sale->id, 'status' => 'posted'])->pluck('id'))->sum('points'));
             $pointsBack = min((int) round($sale->points_redeemed * $ratio), $sale->points_redeemed - $back('redeem'));
             $pointsBackPaisa = $pointsBack > 0 ? (int) round(SaleService::paisa($sale->points_value) * $pointsBack / $sale->points_redeemed) : 0;
             $earnedBack = min((int) round($sale->points_earned * $ratio), $sale->points_earned - $back('earn'));
@@ -223,6 +228,73 @@ class SaleReversalService
                 $this->ledger($sale->customer_id, 'refund', debit: (float) $money, credit: 0, sourceType: 'sale_return', sourceId: $return->id, note: $return->number, userId: $user->id);
             }
             AuditLog::record($user->id, 'sale.returned', 'sale', $sale->id, ['return' => $return->number, 'total' => $money]);
+
+            return $return;
+        });
+    }
+
+    public function voidReturn(User $user, SaleReturn $return, string $reason): SaleReturn
+    {
+        $refuse = fn (string $message) => throw ValidationException::withMessages(['saleReturn' => $message]);
+
+        return DB::transaction(function () use ($user, $return, $reason, $refuse) {
+            Sale::whereKey($return->sale_id)->lockForUpdate()->firstOrFail(); // same lock order as createReturn
+            $return = SaleReturn::whereKey($return->id)->lockForUpdate()->firstOrFail();
+            if ($return->status !== 'posted') {
+                $refuse('This return is already void.');
+            }
+            if ($return->session_id) {
+                if (CashRegisterSession::whereKey($return->session_id)->lockForUpdate()->value('status') !== 'open') {
+                    $refuse('The register session of this return is closed, so it can no longer be voided.');
+                }
+            } elseif (! $return->created_at->isToday()) {
+                $refuse('Only returns from today can be voided.');
+            }
+
+            // Every return made here has a ledger entry; one without it is imported history.
+            $entries = PartyLedgerEntry::where(['party_type' => 'customer', 'source_type' => 'sale_return', 'source_id' => $return->id])->get(['debit', 'credit']);
+            LegacyRecords::refuseVoid($entries->isEmpty(), 'saleReturn', 'return');
+
+            foreach ($return->items()->with('batch')->get() as $item) {
+                $sib = SaleItemBatch::whereKey($item->sale_item_batch_id)->lockForUpdate()->firstOrFail();
+                if ($item->restock) {
+                    $inStock = (int) StockBalance::where(['warehouse_id' => $return->warehouse_id, 'batch_id' => $item->batch_id])->lockForUpdate()->value('qty_base');
+                    if ($inStock < $item->qty_base) {
+                        $refuse("Only {$inStock} of {$item->qty_base} returned pieces of batch {$item->batch->batch_no} are still in stock, so this return can no longer be voided.");
+                    }
+                    $this->stock->move([
+                        'warehouse_id' => $return->warehouse_id, 'product_id' => $item->batch->product_id, 'batch_id' => $item->batch_id,
+                        'qty_base' => -$item->qty_base, 'type' => 'sale_return_void', 'unit_cost' => (float) $sib->unit_cost,
+                        'source_type' => 'sale_return', 'source_id' => $return->id, 'source_line_id' => $item->id,
+                        'reason' => $reason, 'created_by' => $user->id,
+                    ]);
+                }
+                $sib->decrement('returned_qty_base', $item->qty_base);
+            }
+
+            // The refund did not happen after all: the money is back in its account.
+            $payments = Payment::whereIn('id', PaymentAllocation::where(['allocatable_type' => 'sale_return', 'allocatable_id' => $return->id])->pluck('payment_id'))
+                ->where('status', 'posted')->lockForUpdate()->get();
+            foreach ($payments as $p) {
+                $p->update(['status' => 'void']);
+                if ($p->account_id) {
+                    AccountTransaction::create([
+                        'account_id' => $p->account_id, 'txn_date' => now()->toDateString(), 'direction' => 'in',
+                        'amount' => $p->amount, 'source_type' => 'payment_void', 'source_id' => $p->id, 'note' => 'Void '.$return->number,
+                    ]);
+                }
+            }
+
+            $this->ledger($return->customer_id, 'void', debit: round((float) $entries->sum('credit'), 2), credit: round((float) $entries->sum('debit'), 2), sourceType: 'sale_return', sourceId: $return->id, note: 'Void '.$return->number, userId: $user->id);
+
+            // Loyalty: points paid back are taken again (may go negative if already spent); earned points come back.
+            $points = fn (string $kind) => (int) abs(RewardLedgerEntry::where(['source_type' => 'sale_return_'.$kind, 'source_id' => $return->id])->sum('points'));
+            $source = ['sale_return_void', $return->id];
+            $this->rewards->debit($return->customer_id, 'reverse', $points('redeem'), $source, 'Void '.$return->number, $user->id, mustCover: false);
+            $this->rewards->credit($return->customer_id, 'reverse', $points('earn'), $source, 'Void '.$return->number, $user->id);
+
+            $return->update(['status' => 'void', 'voided_by' => $user->id, 'voided_at' => now(), 'void_reason' => $reason]);
+            AuditLog::record($user->id, 'sale_return.voided', 'sale_return', $return->id, ['number' => $return->number, 'reason' => $reason]);
 
             return $return;
         });

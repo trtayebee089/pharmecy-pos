@@ -20,7 +20,7 @@ It has one database per pharmacy, one shared POS for all pharmacies' staff, and 
 
 | Track | State | Next step |
 |---|---|---|
-| **Pharnix SaaS** (`api/`, `pos/`, `rider-app/`, `web/`, `app/`) | SaaS plan **1 of 7 done** and merged to `main` (tenancy core, shared sign-in). 326 Pest tests pass on SQLite (7 skipped). | **Plan 2: superadmin console + platform database.** Then plans 3 to 7. See §4. |
+| **Pharnix SaaS** (`api/`, `pos/`, `rider-app/`, `web/`, `app/`) | SaaS plan **1 of 7 done** and merged to `main` (tenancy core, shared sign-in). 335 Pest tests pass on SQLite (7 skipped). | **Plan 2: superadmin console + platform database.** Then plans 3 to 7. See §4. |
 | **Shared-hosting deploy** | **Live** on the hivelabsbd.com Hostinger account since 15 Dec 2026, merged to `main` (PR #4). One pharmacy exists: `demo`, with sample data. Guide: `deploy/shared-hosting/README.md`. | Confirm the scheduler cron in hPanel. Storefronts, payment callbacks and courier webhooks need DNS for `*.hivelabsbd.com`. |
 | **MySQL test suite** | Not run since tenancy. The local `redpharma` user has no rights on `redpharma_pos_test_central`. | Grant the rights, then run `php vendor/bin/pest -c phpunit.mysql.xml`. |
 | **Live Red Pharma Android app** (`../app`, its own repo) | **v1.0.5 (build 10)** was submitted to Google Play on 8 Dec 2026 for a full rollout. Status: in review. | Confirm Google approved it. |
@@ -204,6 +204,16 @@ and `docs/superpowers/plans/` → 5. `docs/rebuild/` → 6. `docs/` (legacy audi
 ## 9. Session log (newest first, one entry per session)
 
 Format: `### YYYY-MM-DD: <device/account>: <topic>`, then 2 to 5 bullets: what was done, what is left, the main files.
+
+### 2026-12-31: home PC: voiding customer returns, and choosing a cash register
+- Voiding a sale return now works (it had a button but no API). It needs `sales.void` (managers), the same time window as
+  voiding a sale, and the restocked pieces still in stock. Reports, profit, membership spend and points ignore void returns.
+- The register page shows the branch's registers, who has each one open, and lets you pick a free one. It used to always
+  open register 1. Managers can add registers, and a new pharmacy now starts with "Counter 1" (it had none).
+- Checked in the browser on a throwaway pharmacy. 335 tests pass.
+- Left: not pushed or deployed. The new tenant migration runs during the deploy (`tenants:migrate`).
+- Main files: `api/app/Services/SaleReversalService.php`, `pos/app/pages/finance/registers.vue`,
+  `pos/app/pages/sales/returns.vue`, `api/database/migrations/tenant/2026_12_31_000100_add_void_to_sale_returns.php`.
 
 ### 2026-12-31: home PC: selling price while receiving stock
 - Checked a prospect's needs: batch purchasing, returns and HR are built; **VAT/tax is not** (only unused columns).

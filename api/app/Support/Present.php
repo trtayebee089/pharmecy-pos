@@ -168,7 +168,7 @@ class Present
                 'method' => $p->name, 'amount' => (float) $p->amount, 'reference' => $p->reference, 'paidAt' => Carbon::parse($p->paid_at)->toIso8601String(),
             ])->all(),
             'returns' => SaleReturn::where('sale_id', $s->id)->orderBy('id')->get()
-                ->map(fn ($r) => ['number' => $r->number, 'date' => $r->created_at->toIso8601String(), 'total' => (float) $r->total])->all(),
+                ->map(fn ($r) => ['number' => $r->number, 'date' => $r->created_at->toIso8601String(), 'total' => (float) $r->total, 'status' => $r->status])->all(),
         ];
     }
 
@@ -181,7 +181,7 @@ class Present
             'saleId' => $r->sale_id, 'saleNumber' => $r->sale?->number, 'customer' => $r->customer?->name,
             'items' => $r->items->count(), 'refundMethod' => $r->refund_method, 'total' => (float) $r->total,
             'restockedQty' => $r->restocked_qty_base, 'writtenOffQty' => $r->written_off_qty_base,
-            'reason' => $r->reason, 'createdBy' => $r->creator?->name,
+            'reason' => $r->reason, 'createdBy' => $r->creator?->name, 'status' => $r->status, 'voidReason' => $r->void_reason,
             'lines' => $r->items->map(fn ($i) => [
                 'productName' => $i->saleItem?->description, 'batchNo' => $i->batch?->batch_no,
                 'expiryDate' => $i->batch?->expiry_date?->toDateString(), 'qtyBase' => $i->qty_base,
@@ -197,7 +197,8 @@ class Present
         $closed = $s->status === 'closed';
 
         return [
-            'id' => $s->id, 'register' => $s->register?->name, 'status' => $s->status,
+            'id' => $s->id, 'registerId' => $s->cash_register_id, 'register' => $s->register?->name, 'warehouseId' => $s->register?->warehouse_id, 'status' => $s->status,
+            'mine' => $s->opened_by === auth()->id(),
             'openedBy' => $s->opener?->name, 'openedAt' => $s->opened_at->toIso8601String(),
             'openingFloat' => (float) $s->opening_float,
             'cashSales' => $f['cashSales'], 'cashRefunds' => $f['cashRefunds'], 'cashIn' => $f['cashIn'], 'cashOut' => $f['cashOut'],
