@@ -6,7 +6,8 @@ export interface AuthUser {
   username: string
   role: string
   permissions: string[] // '*' = all (Admin)
-  warehouses: { id: number; name: string }[]
+  warehouses: { id: number; name: string }[] // active branches this user may work in
+  defaultWarehouseId?: number | null
   /** Set by an admin (temporary password): only the password page is usable until it is changed. */
   mustChangePassword?: boolean
 }
@@ -17,6 +18,7 @@ export interface AuthTenant {
 }
 
 const STORAGE_KEY = 'pos-auth'
+const WAREHOUSE_KEY = 'pos-warehouse'
 
 function saved(): { token: string | null; tenant: AuthTenant | null } {
   if (import.meta.server) return { token: null, tenant: null }
@@ -25,6 +27,13 @@ function saved(): { token: string | null; tenant: AuthTenant | null } {
     return { token: raw?.token ?? null, tenant: raw?.tenant ?? null }
   }
   catch { return { token: null, tenant: null } }
+}
+
+/** The branch to open on: the one chosen in this tab, else the user's default, else their first. Never one they are not assigned to. */
+function startingWarehouse(user: AuthUser): number {
+  const allowed = user.warehouses.map(w => w.id)
+  const chosen = Number(sessionStorage.getItem(WAREHOUSE_KEY))
+  return [chosen, user.defaultWarehouseId].find(id => !!id && allowed.includes(id)) ?? allowed[0] ?? 1
 }
 
 /**
@@ -60,6 +69,7 @@ export const useAuthStore = defineStore('auth', {
         else {
           this.user = this.token ? await api.get<AuthUser>('/me') : null
         }
+        if (this.user) this.warehouseId = startingWarehouse(this.user)
       }
       catch { this.user = null }
       this.loaded = true
@@ -80,9 +90,16 @@ export const useAuthStore = defineStore('auth', {
       this.token = res.token
       this.tenant = res.tenant
       this.user = res.user
+      sessionStorage.removeItem(WAREHOUSE_KEY)
+      this.warehouseId = startingWarehouse(res.user)
       this.loaded = true
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ token: res.token, tenant: res.tenant }))
       useBrand().refreshBrand()
+    },
+    /** Switches the branch worked in; kept for this tab across page reloads. */
+    selectWarehouse(id: number) {
+      this.warehouseId = id
+      sessionStorage.setItem(WAREHOUSE_KEY, String(id))
     },
     async logout() {
       const api = useApi('auth')
@@ -96,6 +113,7 @@ export const useAuthStore = defineStore('auth', {
       this.tenant = null
       sessionStorage.removeItem('rp-mock-session')
       sessionStorage.removeItem(STORAGE_KEY)
+      sessionStorage.removeItem(WAREHOUSE_KEY)
       useBrand().refreshBrand()
     },
   },
