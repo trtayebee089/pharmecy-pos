@@ -20,7 +20,7 @@ It has one database per pharmacy, one shared POS for all pharmacies' staff, and 
 
 | Track | State | Next step |
 |---|---|---|
-| **Pharnix SaaS** (`api/`, `pos/`, `rider-app/`, `web/`, `app/`) | SaaS plan **1 of 7 done** and merged to `main` (tenancy core, shared sign-in). 329 Pest tests pass on SQLite. | **Plan 2: superadmin console + platform database.** Then plans 3 to 7. See §4. |
+| **Pharnix SaaS** (`api/`, `pos/`, `rider-app/`, `web/`, `app/`) | SaaS plan **1 of 7 done** and merged to `main` (tenancy core, shared sign-in). 325 Pest tests pass on SQLite (7 skipped). | **Plan 2: superadmin console + platform database.** Then plans 3 to 7. See §4. |
 | **Shared-hosting deploy** | **Live** on the hivelabsbd.com Hostinger account since 15 Dec 2026, merged to `main` (PR #4). One pharmacy exists: `demo`, with sample data. Guide: `deploy/shared-hosting/README.md`. | Confirm the scheduler cron in hPanel. Storefronts, payment callbacks and courier webhooks need DNS for `*.hivelabsbd.com`. |
 | **MySQL test suite** | Not run since tenancy. The local `redpharma` user has no rights on `redpharma_pos_test_central`. | Grant the rights, then run `php vendor/bin/pest -c phpunit.mysql.xml`. |
 | **Live Red Pharma Android app** (`../app`, its own repo) | **v1.0.5 (build 10)** was submitted to Google Play on 8 Dec 2026 for a full rollout. Status: in review. | Confirm Google approved it. |
@@ -130,7 +130,8 @@ Next to the repo on the office PC (`D:\01 REDPHARMA\00 CODEBASE\`), **not in thi
    customer apps per pharmacy.
 3. Shared hosting: confirm the scheduler cron, then add DNS for `*.hivelabsbd.com` (the deploy itself is live and merged).
 4. Fix the MySQL test grants and run the MySQL suite.
-5. Small open items: HANDOFF.md §5.
+5. Small open items: HANDOFF.md §5. Also: the POS always starts on branch 1 (`warehouseId: 1` in `pos/app/stores/auth.ts`),
+   so staff assigned only to another branch get "You are not assigned to this warehouse" until they switch.
 6. Red Pharma live side: confirm Play approval of 1.0.5 and commit the `../web` changes.
 
 ---
@@ -204,6 +205,13 @@ and `docs/superpowers/plans/` → 5. `docs/rebuild/` → 6. `docs/` (legacy audi
 ## 9. Session log (newest first, one entry per session)
 
 Format: `### YYYY-MM-DD: <device/account>: <topic>`, then 2 to 5 bullets: what was done, what is left, the main files.
+
+### 2026-12-31: home PC: selling price while receiving stock
+- Checked a prospect's needs: batch purchasing, returns and HR are built; **VAT/tax is not** (only unused columns).
+- The receiving screen can now change the selling price, previews the other units' prices and warns when an item sells
+  below cost. Tried in the browser on a throwaway pharmacy.
+- Left: not pushed or deployed; VAT needs the owner's rules (inclusive or added, rates, reports); the branch 1 bug in §4.
+- Main files: `pos/app/pages/purchases/new.vue`, `api/app/Services/Pricing.php`, `api/app/Services/PurchaseService.php`.
 
 ### 2026-12-15 to 31: home PC: Pharnix live on shared hosting
 - Deployed to `https://pharnix.hivelabsbd.com` and `https://pharnix-api.hivelabsbd.com` (Cloudflare DNS, SSL, PHP 8.4 for

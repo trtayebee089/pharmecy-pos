@@ -87,6 +87,16 @@ class PurchaseService
         if (collect($lines)->contains(fn ($l) => ($l['updateRetailPrice'] ?? null) !== null) && ! $user->can('products.price')) {
             throw ValidationException::withMessages(['lines' => 'You are not allowed to change selling prices.']);
         }
+        $repriced = [];
+        foreach ($lines as $i => $l) {
+            if (($l['updateRetailPrice'] ?? null) === null) {
+                continue;
+            }
+            if (isset($repriced[$l['productId']])) {
+                throw ValidationException::withMessages(["lines.$i.updateRetailPrice" => 'Set the new selling price on one line per product.']);
+            }
+            $repriced[$l['productId']] = true;
+        }
 
         return DB::transaction(function () use ($user, $warehouse, $supplier, $data, $lines, $subtotal, $grand, $paid, $method, $receiving) {
             $order = null;
@@ -135,7 +145,7 @@ class PurchaseService
                         'source_type' => 'purchase', 'source_id' => $purchase->id, 'source_line_id' => $item->id, 'created_by' => $user->id,
                     ]);
                     if (($l['updateRetailPrice'] ?? null) !== null) {
-                        $this->pricing->setPrice($l['unitId'], (float) $l['updateRetailPrice'], $user->id);
+                        $this->pricing->repriceProduct($l['unit'], (float) $l['updateRetailPrice'], $user->id);
                     }
                 }
             }

@@ -178,6 +178,9 @@ Engineering decisions taken during the build (change only on purpose):
 - Catalog: products are never deleted (deactivate); a unit used on a sale or purchase keeps its factor and cannot be
   removed; prices are versioned per price list (retail, wholesale) and changing one needs `products.price`; catalog
   masters used by products are deactivated, not deleted. Duplicated products start inactive.
+- A new selling price can be set while receiving a purchase (needs `products.price`, one line per product). The product's
+  other units move in the same proportion (`Pricing::repriceProduct`); wholesale prices are not changed. The product form
+  still sets each unit's price on its own.
 - Customers: due collections are allocated to the customer's open invoices (each at most its due); unallocated money
   only covers debt that is not on an invoice. A sale with a later due collection cannot be voided (use a return).
   Customer groups carry discounts, so they need the new `customer_groups.manage` permission (Manager and Admin), not

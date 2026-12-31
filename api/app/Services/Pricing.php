@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\PriceList;
 use App\Models\ProductPrice;
+use App\Models\ProductUnit;
 use Illuminate\Support\Collection;
 
 /**
@@ -51,6 +52,31 @@ class Pricing
             'price_list_id' => $this->listId($list), 'product_unit_id' => $unitId,
             'price' => $price, 'effective_from' => now(), 'created_by' => $userId,
         ]);
+    }
+
+    /**
+     * New retail price for one unit; the product's other units move in the same
+     * proportion, so strip and piece never stay at the old price. A unit without
+     * a price is priced by its size. The receiving screen previews the same rule.
+     */
+    public function repriceProduct(ProductUnit $unit, float $price, ?int $userId): void
+    {
+        $units = ProductUnit::where('product_id', $unit->product_id)->get();
+        $current = $this->forUnits($units->pluck('id')->all());
+        $old = (float) ($current[$unit->id] ?? 0);
+
+        foreach ($units as $u) {
+            $was = (float) ($current[$u->id] ?? 0);
+            $new = match (true) {
+                $u->id === $unit->id => $price,
+                $old > 0 && $was > 0 => $was * $price / $old,
+                default => $price * $u->factor / $unit->factor,
+            };
+            $new = max(0.01, round($new, 2));
+            if (abs($new - $was) >= 0.005) {
+                $this->setPrice($u->id, $new, $userId);
+            }
+        }
     }
 
     /** Ends the current price on a list (e.g. a wholesale price that was cleared). */
