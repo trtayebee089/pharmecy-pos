@@ -54,7 +54,7 @@ async function submitReturn() {
     // The API's total is authoritative (it includes the share of any order discount).
     const total = res.total ?? Math.round(refundTotal.value * 100) / 100
     toast.success('Return posted', `${res.number} · refund ${money(total)}`)
-    sale.value.returns.push({ number: res.number, date: new Date().toISOString(), total })
+    sale.value.returns.push({ number: res.number, date: new Date().toISOString(), total, status: 'posted' })
     for (const l of sale.value.lines) for (const b of l.batches) b.returnedQtyBase += qtys.value[b.saleItemBatchId] ?? 0
     returnOpen.value = false
   }
@@ -91,7 +91,7 @@ const payTone = { paid: 'success', partial: 'warning', unpaid: 'danger' } as con
               <h1 class="font-mono text-xl font-bold text-ink" :class="sale.status === 'void' && 'line-through opacity-60'">{{ sale.number }}</h1>
               <UiBadge v-if="sale.status === 'void'" tone="neutral">Void</UiBadge>
               <UiBadge v-else :tone="payTone[sale.paymentStatus]" dot class="capitalize">{{ sale.paymentStatus }}</UiBadge>
-              <UiBadge v-if="sale.returns.length" tone="info">{{ sale.returns.length }} return(s)</UiBadge>
+              <UiBadge v-if="sale.returns.some(r => r.status !== 'void')" tone="info">{{ sale.returns.filter(r => r.status !== 'void').length }} return(s)</UiBadge>
             </div>
             <p class="text-sm text-slate-500">{{ dateTime(sale.date) }} · {{ sale.cashier }} · {{ sale.channel.toUpperCase() }}</p>
           </div>
@@ -148,7 +148,7 @@ const payTone = { paid: 'success', partial: 'warning', unpaid: 'danger' } as con
           <div v-if="sale.returns.length" class="card p-5" data-reveal>
             <p class="label mb-3 flex items-center gap-1.5"><PackageCheck class="size-3.5" />Returns</p>
             <ul class="space-y-2 text-sm">
-              <li v-for="r in sale.returns" :key="r.number" class="flex justify-between"><span class="font-mono text-xs">{{ r.number }}</span><span class="font-semibold tabular">{{ money(r.total) }}</span></li>
+              <li v-for="r in sale.returns" :key="r.number" class="flex items-center justify-between gap-2"><span class="font-mono text-xs">{{ r.number }}</span><span v-if="r.status === 'void'" class="flex items-center gap-2 text-slate-400"><UiBadge tone="neutral">Void</UiBadge><span class="tabular line-through">{{ money(r.total) }}</span></span><span v-else class="font-semibold tabular">{{ money(r.total) }}</span></li>
             </ul>
           </div>
         </div>

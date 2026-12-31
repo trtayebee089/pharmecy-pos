@@ -71,7 +71,7 @@ const notifications = computed(() => [
             v-for="w in auth.user?.warehouses" :key="w.id"
             class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50"
             :class="w.id === auth.warehouseId && 'font-semibold text-brand-700'"
-            @click="auth.warehouseId = w.id; whMenu = false"
+            @click="auth.selectWarehouse(w.id); whMenu = false"
           >
             {{ w.name }}<span v-if="w.id === auth.warehouseId" class="size-2 rounded-full bg-brand-500" />
           </button>

@@ -178,6 +178,9 @@ Engineering decisions taken during the build (change only on purpose):
 - Catalog: products are never deleted (deactivate); a unit used on a sale or purchase keeps its factor and cannot be
   removed; prices are versioned per price list (retail, wholesale) and changing one needs `products.price`; catalog
   masters used by products are deactivated, not deleted. Duplicated products start inactive.
+- A new selling price can be set while receiving a purchase (needs `products.price`, one line per product). The product's
+  other units move in the same proportion (`Pricing::repriceProduct`); wholesale prices are not changed. The product form
+  still sets each unit's price on its own.
 - Customers: due collections are allocated to the customer's open invoices (each at most its due); unallocated money
   only covers debt that is not on an invoice. A sale with a later due collection cannot be voided (use a return).
   Customer groups carry discounts, so they need the new `customer_groups.manage` permission (Manager and Admin), not
@@ -325,7 +328,7 @@ In `pos/.env` the live domains are:
 (everything else still runs on mocks while `NUXT_PUBLIC_USE_MOCKS=true`). A new domain needs three things: its name in
 `ApiDomain` (`pos/app/composables/useApi.ts`), `useApi('<domain>')` in the service, and the name in `.env`.
 
-Still on mocks: the inventory reorder suggestions screen and voiding a sale return. Every other POS screen is live.
+Still on mocks: the inventory reorder suggestions screen. Every other POS screen is live.
 
 ## 5. What needs to be built (suggested order)
 
@@ -369,8 +372,12 @@ Small open items:
 - Transfers can still only target warehouses the user is assigned to (the API now lists every branch at `GET /admin/warehouses`).
 - Admin: production needs a real mailer for temporary passwords; server-side printing (PrintNode, network printers) and the
   SMS-after-sale switch are stored but not wired; with no email on file the admin hands the temporary password over.
-- Voiding a sale return (`/sales/returns` row action) still runs on mocks; the API has no sale-return void yet.
-- Register page always opens register id 1 (`pos/app/pages/finance/registers.vue`); the API has `GET /cash-registers` for a picker.
+- Voiding a sale return (`POST /sale-returns/{id}/void`, permission `sales.void`) reverses the whole return: stock, refund,
+  customer balance and points. Same window as voiding a sale (its register session still open, or the same day when there
+  was none), and only while the restocked pieces are still in their batches. Imported returns cannot be voided. Anything
+  that sums `sale_returns` must filter on `status = 'posted'`.
+- The register page lists the current branch's registers; `warehouses.manage` can add one (`POST /cash-registers`). A new
+  pharmacy starts with "Counter 1". Registers cannot be renamed or removed yet.
 - Decide whether selling requires an open register.
 - HR: payroll is paid from one account per run; salary expense is booked to the first active branch (no per-branch
   split yet); attendance has no check-in device integration (entered on the Attendance page).

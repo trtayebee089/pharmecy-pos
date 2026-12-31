@@ -94,6 +94,7 @@ class PresentLoyalty
         return match ($e->source_type) {
             'sale' => $e->type === 'earn' ? 'Earned on sale' : ($e->type === 'redeem' ? 'Paid with points' : 'Sale voided'),
             'sale_return_redeem' => 'Points paid back on return',
+            'sale_return_void' => 'Return voided',
             'sale_return_earn' => 'Earned points taken back on return',
             default => (string) $e->note,
         };

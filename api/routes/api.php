@@ -260,6 +260,9 @@ Route::prefix('pos/v1')->group(function () {
         Route::post('sales/{sale}/void', [SaleController::class, 'void'])->middleware('can:sales.void');
         Route::post('sales/{sale}/returns', [SaleController::class, 'storeReturn'])->middleware(['can:returns.create', 'idempotent']);
 
+        Route::post('sale-returns/{saleReturn}/void', [SaleController::class, 'voidReturn'])->middleware('can:sales.void');
+
+        Route::post('cash-registers', [RegisterController::class, 'store'])->middleware('can:warehouses.manage');
         Route::middleware('can:pos.sell')->prefix('cash-registers')->group(function () {
             Route::get('/', [RegisterController::class, 'registers']);
             Route::get('sessions', [RegisterController::class, 'sessions']);

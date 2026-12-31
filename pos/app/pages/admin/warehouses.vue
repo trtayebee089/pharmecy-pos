@@ -22,7 +22,7 @@ async function toggleActive(w: Warehouse) {
 function switchTo(w: Warehouse) {
   const mine = auth.user?.warehouses.find(x => x.id === w.id)
   if (!mine) { toast.warning('Not assigned to you', 'Ask an admin to add this warehouse to your user.'); return }
-  auth.warehouseId = w.id
+  auth.selectWarehouse(w.id)
   toast.success('Switched warehouse', w.name)
 }
 const rowActions = (w: Warehouse): RowAction[] => [

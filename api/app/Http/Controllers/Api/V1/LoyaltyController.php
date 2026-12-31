@@ -105,7 +105,7 @@ class LoyaltyController extends V1Controller
         $floor = $m ? (float) $m->plan->min_annual_spend : 0.0;
         $next = $plans->first(fn ($p) => (float) $p->min_annual_spend > max($floor, 0));
         $lifetime = (float) DB::table('sales')->where(['customer_id' => $c->id, 'status' => 'completed'])->sum('grand_total')
-            - (float) DB::table('sale_returns')->join('sales', 'sales.id', '=', 'sale_returns.sale_id')->where('sale_returns.customer_id', $c->id)->where('sales.status', 'completed')->sum('sale_returns.total');
+            - (float) DB::table('sale_returns')->join('sales', 'sales.id', '=', 'sale_returns.sale_id')->where('sale_returns.customer_id', $c->id)->where(['sales.status' => 'completed', 'sale_returns.status' => 'posted'])->sum('sale_returns.total');
         $mode = $this->settings->get('membershipDiscountMode');
 
         return $this->ok([

@@ -70,6 +70,14 @@ class SaleController extends Controller
         return response()->json(Present::saleReturn($return), 201);
     }
 
+    public function voidReturn(Request $request, SaleReturn $saleReturn, SaleReversalService $reversals): JsonResponse
+    {
+        abort_unless($request->user()->canAccessWarehouse($saleReturn->warehouse_id), 404);
+        $data = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:255']]);
+
+        return response()->json(Present::saleReturn($reversals->voidReturn($request->user(), $saleReturn, trim($data['reason']))));
+    }
+
     public function returns(Request $request): JsonResponse
     {
         $data = $request->validate([

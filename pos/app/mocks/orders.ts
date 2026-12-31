@@ -47,7 +47,7 @@ export const saleReturns: SaleReturnSummary[] = Array.from({ length: 34 }, (_, i
     total: round2(lines.reduce((a, l) => a + l.lineTotal, 0)),
     restockedQty: lines.filter(l => l.restock).reduce((a, l) => a + l.qtyBase, 0),
     writtenOffQty: lines.filter(l => !l.restock).reduce((a, l) => a + l.qtyBase, 0),
-    reason: pick(reasons), createdBy: pick(['Sabbir', 'Moushumi', 'Admin']), lines,
+    reason: pick(reasons), createdBy: pick(['Sabbir', 'Moushumi', 'Admin']), status: 'posted', voidReason: null, lines,
   }
 })
 

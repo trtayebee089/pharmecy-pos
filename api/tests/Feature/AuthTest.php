@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Models\Warehouse;
 
 // Staff sign in at the shared link with email or phone; the response carries a bearer token and the pharmacy.
 it('logs in with email and returns a token, the pharmacy and the me payload', function () {
@@ -17,6 +18,16 @@ it('logs in with email and returns a token, the pharmacy and the me payload', fu
     expect($res->json('token'))->toBeString()
         ->and($user->fresh()->last_login_at)->not->toBeNull()
         ->and($user->tokens()->first()->abilities)->toBe(['staff']);
+});
+
+it('tells the POS which branches a user may work in and where to start', function () {
+    $other = Warehouse::create(['code' => 'UTT', 'name' => 'Uttara', 'type' => 'store', 'is_active' => true]);
+    $user = posUser('Cashier', $other);
+
+    $this->actingAs($user)->getJson('/api/pos/v1/me')->assertOk()
+        ->assertJsonCount(1, 'warehouses')
+        ->assertJsonPath('warehouses.0.id', $other->id)
+        ->assertJsonPath('defaultWarehouseId', $other->id);
 });
 
 it('rejects a wrong password without revealing which field was wrong', function () {

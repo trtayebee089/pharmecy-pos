@@ -5,7 +5,7 @@
  */
 import type {
   AdjustmentSummary, CatalogLookups, ListQuery, Paginated, PermissionGroup, PosSettings, Product, ProductInput,
-  RegisterSession, Role, SaleDetail, StaffUser, Supplier,
+  CashRegister, RegisterSession, Role, SaleDetail, StaffUser, Supplier,
 } from '~/types/domain'
 
 const seed = () => import('~/mocks/seed')
@@ -108,16 +108,26 @@ export function useSaleDetailApi() {
 export function useRegisterApi() {
   const api = useApi('registers')
   return {
-    async sessions(): Promise<RegisterSession[]> {
-      if (api.useMocks) { await mockDelay(); return structuredClone((await extra()).sessions) }
-      return api.get('/cash-registers/sessions')
+    /** Active registers the user can open, in all their branches. */
+    async registers(): Promise<CashRegister[]> {
+      if (api.useMocks) { await mockDelay(); return structuredClone((await extra()).registers) }
+      return api.get('/cash-registers')
     },
-    async open(registerId: number, openingFloat: number): Promise<RegisterSession> {
+    async createRegister(warehouseId: number, name: string): Promise<CashRegister> {
+      if (api.useMocks) { await mockDelay(400); return { id: Date.now(), name, warehouseId, openSessionId: null } }
+      return api.post('/cash-registers', { warehouseId, name })
+    },
+    /** Open and recent sessions of one branch, open ones first. */
+    async sessions(warehouseId: number): Promise<RegisterSession[]> {
+      if (api.useMocks) { await mockDelay(); return structuredClone((await extra()).sessions.filter(s => s.warehouseId === warehouseId)) }
+      return api.get('/cash-registers/sessions', { warehouse_id: warehouseId })
+    },
+    async open(register: CashRegister, openingFloat: number): Promise<RegisterSession> {
       if (api.useMocks) {
         await mockDelay(500)
-        return { id: 313, register: `Counter ${registerId}`, status: 'open', openedBy: 'You', openedAt: new Date().toISOString(), openingFloat, cashSales: 0, cashRefunds: 0, cashIn: 0, cashOut: 0, expectedCash: openingFloat, countedCash: null, difference: null, closedAt: null, nonCash: [] }
+        return { id: 313, registerId: register.id, warehouseId: register.warehouseId, mine: true, register: register.name, status: 'open', openedBy: 'You', openedAt: new Date().toISOString(), openingFloat, cashSales: 0, cashRefunds: 0, cashIn: 0, cashOut: 0, expectedCash: openingFloat, countedCash: null, difference: null, closedAt: null, nonCash: [] }
       }
-      return api.post('/cash-registers/sessions', { register_id: registerId, opening_float: openingFloat })
+      return api.post('/cash-registers/sessions', { register_id: register.id, opening_float: openingFloat })
     },
     /** Petty cash in/out at the till; recorded against the open session and the cash account. */
     async cashMovement(sessionId: number, type: 'cash_in' | 'cash_out', amount: number, reason: string, idempotencyKey: string): Promise<void> {

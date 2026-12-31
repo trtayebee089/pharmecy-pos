@@ -95,6 +95,25 @@ function removeLine(key: string) { lines.value = lines.value.filter(l => l.key !
 
 const unitOf = (l: PurchaseLineInput) => l.product.units.find(u => u.id === l.unitId) ?? l.product.units[0]!
 const lineTotal = (l: PurchaseLineInput) => Math.round(l.qty * l.unitCost * (1 - l.discountPct / 100) * 100) / 100
+/** New selling price typed on the line (per the unit bought), or null to keep the current one. */
+const canPrice = computed(() => mode.value === 'received' && auth.can('products.price'))
+const newPrice = (l: PurchaseLineInput) => canPrice.value && typeof l.updateRetailPrice === 'number' ? l.updateRetailPrice : null
+/** The product's other units move in proportion (same rule as Pricing::repriceProduct in the API). */
+function otherPrices(l: PurchaseLineInput) {
+  const price = newPrice(l)
+  const unit = unitOf(l)
+  if (!price || price <= 0) return []
+  return l.product.units.filter(u => u.id !== unit.id).map(u => ({
+    id: u.id, label: u.label,
+    price: Math.max(0.01, Math.round((unit.price > 0 && u.price > 0 ? u.price * price / unit.price : price * u.factor / unit.factor) * 100) / 100),
+  }))
+}
+/** Selling price (new or current) under the landed cost: discount and free goods included. */
+function belowCost(l: PurchaseLineInput) {
+  const sell = lines.value.filter(x => x.product.id === l.product.id && newPrice(x) !== null)
+    .map(x => newPrice(x)! / unitOf(x).factor)[0] ?? unitOf(l).price / unitOf(l).factor
+  return pieces(l) > 0 && sell > 0 && sell < lineTotal(l) / pieces(l)
+}
 const pieces = (l: PurchaseLineInput) => (l.qty + l.freeQty) * unitOf(l).factor
 const subtotal = computed(() => lines.value.reduce((s, l) => s + lineTotal(l), 0))
 const grand = computed(() => Math.round((subtotal.value + (Number(header.otherCharges) || 0)) * 100) / 100)
@@ -124,6 +143,10 @@ function validate(): boolean {
     }
     if (ei === 'expired' && l.expiryDate) errors.value[`${l.key}.expiry`] = 'Already expired: cannot be received'
     if (l.qty <= 0) errors.value[`${l.key}.qty`] = 'Qty must be above 0'
+    if (newPrice(l) !== null) {
+      if (newPrice(l)! <= 0) errors.value[`${l.key}.price`] = 'Selling price must be above 0'
+      else if (lines.value.some(x => x !== l && x.product.id === l.product.id && newPrice(x) !== null)) errors.value[`${l.key}.price`] = 'Set the new selling price on one line per product'
+    }
     if (l.unitCost < 0) errors.value[`${l.key}.cost`] = 'Invalid cost'
   }
   if ((Number(header.paidAmount) || 0) > grand.value) errors.value.paid = 'Paid amount exceeds the total'
@@ -142,7 +165,7 @@ async function post() {
       orderId: mode.value === 'received' ? orderId.value : null,
       status: mode.value, warehouseId: auth.warehouseId, supplierId: header.supplierId!, supplierInvoiceNo: header.supplierInvoiceNo, invoiceDate: header.invoiceDate,
       otherCharges: Number(header.otherCharges) || 0, paidAmount: Number(header.paidAmount) || 0, paymentMethod: header.paymentMethod, note: header.note,
-      lines: lines.value.map(l => ({ productId: l.product.id, unitId: l.unitId, qty: l.qty, freeQty: l.freeQty, batchNo: l.batchNo.trim(), expiryDate: l.expiryDate, unitCost: l.unitCost, discountPct: l.discountPct, updateRetailPrice: l.updateRetailPrice })),
+      lines: lines.value.map(l => ({ productId: l.product.id, unitId: l.unitId, qty: l.qty, freeQty: l.freeQty, batchNo: l.batchNo.trim(), expiryDate: l.expiryDate, unitCost: l.unitCost, discountPct: l.discountPct, updateRetailPrice: newPrice(l) })),
     }, idemKey)
     done.value = res.number
     idemKey = crypto.randomUUID()
@@ -210,7 +233,7 @@ function another() { done.value = null; orderId.value = null; fromDraft.value = 
                     </div>
                   </td>
                   <td class="px-2 py-3">
-                    <UiSelect v-model="l.unitId" size="sm" class="w-32" aria-label="Unit" :options="l.product.units.map(u => ({ value: u.id, label: u.label }))" />
+                    <UiSelect v-model="l.unitId" size="sm" class="w-32" aria-label="Unit" @update:model-value="l.updateRetailPrice = null" :options="l.product.units.map(u => ({ value: u.id, label: u.label }))" />
                   </td>
                   <td class="px-2 py-3"><input v-model.number="l.qty" type="number" min="1" class="h-9 w-16 rounded-lg border px-2 text-right tabular focus:outline-none" :class="errors[`${l.key}.qty`] ? 'border-rose-300' : 'border-slate-200 focus:border-brand-400'"></td>
                   <td class="px-2 py-3"><input v-model.number="l.freeQty" type="number" min="0" class="h-9 w-14 rounded-lg border border-slate-200 px-2 text-right tabular focus:border-brand-400 focus:outline-none"></td>
@@ -222,7 +245,15 @@ function another() { done.value = null; orderId.value = null; fromDraft.value = 
                     <p v-if="expiryIssue(l) === 'expired'" class="mt-1 flex items-center gap-1 text-[11px] font-semibold text-rose-600"><CalendarX class="size-3" />Expired</p>
                     <p v-else-if="expiryIssue(l) === 'short'" class="mt-1 flex items-center gap-1 text-[11px] font-semibold text-amber-600"><AlertTriangle class="size-3" />Short expiry ({{ daysUntil(l.expiryDate) }}d)</p>
                   </td>
-                  <td class="px-2 py-3"><input v-model.number="l.unitCost" type="number" min="0" step="0.01" class="h-9 w-24 rounded-lg border border-slate-200 px-2 text-right tabular focus:border-brand-400 focus:outline-none"></td>
+                  <td class="px-2 py-3 text-right">
+                    <input v-model.number="l.unitCost" type="number" min="0" step="0.01" class="h-9 w-24 rounded-lg border border-slate-200 px-2 text-right tabular focus:border-brand-400 focus:outline-none">
+                    <label v-if="canPrice" class="mt-2 block" title="Leave empty to keep the current selling price">
+                      <span class="mb-0.5 block text-[11px] font-semibold whitespace-nowrap text-slate-500">New sell price</span>
+                      <input v-model.number="l.updateRetailPrice" type="number" min="0" step="0.01" :placeholder="unitOf(l).price.toFixed(2)" :aria-label="`New selling price per ${unitOf(l).label}`" class="h-9 w-24 rounded-lg border px-2 text-right tabular focus:outline-none" :class="errors[`${l.key}.price`] ? 'border-rose-300 bg-rose-50/50' : 'border-slate-200 focus:border-brand-400'">
+                    </label>
+                    <p v-for="o in otherPrices(l)" :key="o.id" class="mt-1 text-[11px] whitespace-nowrap text-slate-500 tabular">{{ o.label }} {{ money(o.price) }}</p>
+                    <p v-if="canPrice && belowCost(l)" class="mt-1 flex items-center justify-end gap-1 text-[11px] font-semibold whitespace-nowrap text-amber-600"><AlertTriangle class="size-3" />Sells below cost</p>
+                  </td>
                   <td class="px-2 py-3"><input v-model.number="l.discountPct" type="number" min="0" max="100" class="h-9 w-14 rounded-lg border border-slate-200 px-2 text-right tabular focus:border-brand-400 focus:outline-none"></td>
                   <td class="px-3 py-3 text-right font-semibold tabular">{{ money(lineTotal(l)) }}</td>
                   <td class="py-3 pr-3"><button type="button" class="rounded-lg p-2 text-slate-300 hover:bg-rose-50 hover:text-rose-600" aria-label="Remove line" @click="removeLine(l.key)"><Trash2 class="size-4" /></button></td>

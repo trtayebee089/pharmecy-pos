@@ -39,7 +39,7 @@ const session = ref<RegisterSession | null | undefined>(undefined)
 async function openRegister() {
   regOpen.value = true
   session.value = undefined
-  session.value = (await registerApi.sessions()).find(s => s.status === 'open') ?? null
+  session.value = (await registerApi.sessions(auth.warehouseId)).find(s => s.status === 'open' && s.mine) ?? null
 }
 
 // Recent transactions (+ drafts)

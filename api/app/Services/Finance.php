@@ -286,11 +286,11 @@ class Finance
     {
         $range = [Carbon::parse($from)->startOfDay(), Carbon::parse($to)->endOfDay()];
         $sales = DB::table('sales')->where('status', 'completed')->whereBetween('sale_date', $range);
-        $returns = DB::table('sale_returns')->whereBetween('created_at', $range);
+        $returns = DB::table('sale_returns')->where('status', 'posted')->whereBetween('created_at', $range);
         // Restocked pieces go back into inventory at the cost they were sold at.
         $restockedCost = (float) DB::table('sale_return_items as ri')->join('sale_returns as r', 'r.id', '=', 'ri.sale_return_id')
             ->join('sale_item_batches as sib', 'sib.id', '=', 'ri.sale_item_batch_id')
-            ->whereBetween('r.created_at', $range)->where('ri.restock', true)
+            ->where('r.status', 'posted')->whereBetween('r.created_at', $range)->where('ri.restock', true)
             ->selectRaw('COALESCE(SUM(ri.qty_base * sib.unit_cost), 0) AS v')->value('v');
         $entries = fn (string $kind) => (float) DB::table('finance_entries')->where(['kind' => $kind, 'status' => 'posted'])
             ->whereBetween('entry_date', [$from, $to])->sum('amount');

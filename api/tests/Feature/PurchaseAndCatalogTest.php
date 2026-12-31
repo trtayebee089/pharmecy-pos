@@ -2,8 +2,10 @@
 
 use App\Models\Batch;
 use App\Models\PartyLedgerEntry;
+use App\Models\ProductPrice;
 use App\Models\Purchase;
 use App\Models\StockBalance;
+use App\Services\Pricing;
 
 function receive($test, $user, array $lines, array $extra = [], string $key = 'p-1')
 {
@@ -66,6 +68,45 @@ it('records a supplier payment and can update the retail price with permission',
 
     $this->actingAs($user)->getJson("/api/pos/v1/catalog/products/{$t['product']->id}?warehouse_id={$this->warehouse->id}")
         ->assertJsonPath('units.1.price', 25)->assertJsonPath('stockBase', 50);
+});
+
+it('moves the other units with the new selling price and keeps their bulk discount', function () {
+    $t = tabletWithStock([]); // piece 2, strip 20, box 200
+    app(Pricing::class)->setPrice($t['box']->id, 180, null); // box sold 10 % cheaper
+    $user = posUser('Inventory');
+    $user->givePermissionTo('products.price');
+    $line = ['productId' => $t['product']->id, 'unitId' => $t['box']->id, 'qty' => 1, 'batchNo' => 'Q1', 'expiryDate' => day(400), 'unitCost' => 150, 'updateRetailPrice' => 270];
+
+    receive($this, $user, [$line])->assertCreated();
+
+    $prices = app(Pricing::class)->forUnits([$t['piece']->id, $t['strip']->id, $t['box']->id])->map(fn ($p) => (float) $p);
+    expect($prices[$t['piece']->id])->toBe(3.0)->and($prices[$t['strip']->id])->toBe(30.0)->and($prices[$t['box']->id])->toBe(270.0);
+});
+
+it('prices the other units by their size when the product had no price yet', function () {
+    $t = tabletWithStock([]);
+    ProductPrice::query()->delete();
+    $user = posUser('Inventory');
+    $user->givePermissionTo('products.price');
+    $line = ['productId' => $t['product']->id, 'unitId' => $t['box']->id, 'qty' => 1, 'batchNo' => 'Q1', 'expiryDate' => day(400), 'unitCost' => 100, 'updateRetailPrice' => 150];
+
+    receive($this, $user, [$line])->assertCreated();
+
+    $prices = app(Pricing::class)->forUnits([$t['piece']->id, $t['strip']->id]);
+    expect((float) $prices[$t['piece']->id])->toBe(1.5)->and((float) $prices[$t['strip']->id])->toBe(15.0);
+});
+
+it('takes one new selling price per product on a purchase', function () {
+    $t = tabletWithStock([]);
+    $user = posUser('Inventory');
+    $user->givePermissionTo('products.price');
+    $line = ['productId' => $t['product']->id, 'unitId' => $t['strip']->id, 'qty' => 1, 'expiryDate' => day(400), 'unitCost' => 15];
+
+    receive($this, $user, [
+        $line + ['batchNo' => 'Q1', 'updateRetailPrice' => 25],
+        $line + ['batchNo' => 'Q2', 'updateRetailPrice' => 26],
+    ])->assertJsonValidationErrors('lines.1.updateRetailPrice');
+    expect(Purchase::count())->toBe(0);
 });
 
 it('searches the catalogue with FEFO batches and sellable stock only', function () {

@@ -3,7 +3,7 @@
 > **Read this first** on any device or Claude account. It says what exists, what was done, what is next, and how to
 > work here. **At the end of every work session, add an entry to the session log (§9).**
 >
-> Last updated: **17 Dec 2026**. This file is in the `pharmecy-pos` repo
+> Last updated: **31 Dec 2026**. This file is in the `pharmecy-pos` repo
 > (`github.com/trtayebee089/pharmecy-pos`). On the office PC the repo is at
 > `D:\01 REDPHARMA\00 CODEBASE\CLAUDE_AUDIT_NEW_VERSION\`. Paths below are relative to the repo root. Paths starting
 > with `../` are folders next to the repo that are **not in this repo** (only on the office PC, or in their own repos).
@@ -20,8 +20,8 @@ It has one database per pharmacy, one shared POS for all pharmacies' staff, and 
 
 | Track | State | Next step |
 |---|---|---|
-| **Pharnix SaaS** (`api/`, `pos/`, `rider-app/`, `web/`, `app/`) | SaaS plan **1 of 7 done** and merged to `main` (tenancy core, shared sign-in). 316 Pest tests pass on SQLite. | **Plan 2: superadmin console + platform database.** Then plans 3 to 7. See §4. |
-| **Shared-hosting deploy** | Branch `feature/shared-hosting-deploy` (9 commits, 15 to 16 Dec) is **not merged yet**. It adds deploy scripts in `deploy/shared-hosting/`. | Review it and open a PR or merge it. |
+| **Pharnix SaaS** (`api/`, `pos/`, `rider-app/`, `web/`, `app/`) | SaaS plan **1 of 7 done** and merged to `main` (tenancy core, shared sign-in). 335 Pest tests pass on SQLite (7 skipped). | **Plan 2: superadmin console + platform database.** Then plans 3 to 7. See §4. |
+| **Shared-hosting deploy** | **Live** on the hivelabsbd.com Hostinger account since 15 Dec 2026, merged to `main` (PR #4). One pharmacy exists: `demo`, with sample data. Guide: `deploy/shared-hosting/README.md`. | Confirm the scheduler cron in hPanel. Storefronts, payment callbacks and courier webhooks need DNS for `*.hivelabsbd.com`. |
 | **MySQL test suite** | Not run since tenancy. The local `redpharma` user has no rights on `redpharma_pos_test_central`. | Grant the rights, then run `php vendor/bin/pest -c phpunit.mysql.xml`. |
 | **Live Red Pharma Android app** (`../app`, its own repo) | **v1.0.5 (build 10)** was submitted to Google Play on 8 Dec 2026 for a full rollout. Status: in review. | Confirm Google approved it. |
 | **Live Red Pharma legacy API**, api.redpharmabd.com | The 8 Dec patch (membership, rewards and reorder routes) is deployed and verified. | Nothing pending. |
@@ -128,7 +128,7 @@ Next to the repo on the office PC (`D:\01 REDPHARMA\00 CODEBASE\`), **not in thi
 1. **SaaS plan 2:** superadmin console and platform database (spec §9, §12).
 2. Plans 3 to 7: plans and modules per pharmacy, billing and invoicing, billing notifications, platform settings,
    customer apps per pharmacy.
-3. Merge `feature/shared-hosting-deploy` after review.
+3. Shared hosting: confirm the scheduler cron, then add DNS for `*.hivelabsbd.com` (the deploy itself is live and merged).
 4. Fix the MySQL test grants and run the MySQL suite.
 5. Small open items: HANDOFF.md §5.
 6. Red Pharma live side: confirm Play approval of 1.0.5 and commit the `../web` changes.
@@ -204,6 +204,35 @@ and `docs/superpowers/plans/` → 5. `docs/rebuild/` → 6. `docs/` (legacy audi
 ## 9. Session log (newest first, one entry per session)
 
 Format: `### YYYY-MM-DD: <device/account>: <topic>`, then 2 to 5 bullets: what was done, what is left, the main files.
+
+### 2026-12-31: home PC: voiding customer returns, and choosing a cash register
+- Voiding a sale return now works (it had a button but no API). It needs `sales.void` (managers), the same time window as
+  voiding a sale, and the restocked pieces still in stock. Reports, profit, membership spend and points ignore void returns.
+- The register page shows the branch's registers, who has each one open, and lets you pick a free one. It used to always
+  open register 1. Managers can add registers, and a new pharmacy now starts with "Counter 1" (it had none).
+- Checked in the browser on a throwaway pharmacy. 335 tests pass.
+- Left: not pushed or deployed. The new tenant migration runs during the deploy (`tenants:migrate`).
+- Main files: `api/app/Services/SaleReversalService.php`, `pos/app/pages/finance/registers.vue`,
+  `pos/app/pages/sales/returns.vue`, `api/database/migrations/tenant/2026_12_31_000100_add_void_to_sale_returns.php`.
+
+### 2026-12-31: home PC: selling price while receiving stock
+- Checked a prospect's needs: batch purchasing, returns and HR are built; **VAT/tax is not** (only unused columns).
+- The receiving screen can now change the selling price, previews the other units' prices and warns when an item sells
+  below cost. Tried in the browser on a throwaway pharmacy.
+- Fixed: the POS always started on branch 1. It now opens on the user's default branch (or their first), keeps a switched
+  branch after a page refresh, and never uses a branch they are not assigned to (`pos/app/stores/auth.ts`).
+- Left: not pushed or deployed; VAT needs the owner's rules (inclusive or added, rates, reports).
+- Main files: `pos/app/pages/purchases/new.vue`, `api/app/Services/Pricing.php`, `api/app/Services/PurchaseService.php`.
+
+### 2026-12-15 to 31: home PC: Pharnix live on shared hosting
+- Deployed to `https://pharnix.hivelabsbd.com` and `https://pharnix-api.hivelabsbd.com` (Cloudflare DNS, SSL, PHP 8.4 for
+  the API folder only). PR #4 merged.
+- Each pharmacy can have its own database login (`tenants:create --db-user=…`, password stored encrypted), because Hostinger
+  gives every database its own MySQL user.
+- Created the `demo` pharmacy and gave it sample data. On the live server `DemoSeeder` only runs in the pharmacy coded
+  `demo`, and adds no logins, riders or real phone numbers.
+- Left: scheduler cron not confirmed, no DNS for `*.hivelabsbd.com`, MySQL test suite still not run, plan 2 not started.
+- Main files: `deploy/shared-hosting/`, `api/app/Tenancy/`, `api/database/seeders/DemoSeeder.php`.
 
 ### 2026-12-17: office PC: project tracker
 - Created this tracker and `CLAUDE.md` (Claude reads and updates this file every session). Pulled `main` (up to

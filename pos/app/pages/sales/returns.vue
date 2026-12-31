@@ -9,12 +9,12 @@ const auth = useAuthStore()
 const toast = useToast()
 const { ask } = useConfirm()
 const actionsApi = useRowActionsApi()
-const voided = ref(new Set<number>())
 const { search, page, filters, result, loading, reload } = useList<SaleReturnSummary>(q => api.list(q), { refundMethod: '' })
 const method = computed({ get: () => filters.value.refundMethod || 'all', set: v => (filters.value.refundMethod = v === 'all' ? '' : v) })
 
 const columns: Column[] = [
   { key: 'number', label: 'Return' },
+  { key: 'status', label: 'Status' },
   { key: 'date', label: 'Date' },
   { key: 'saleNumber', label: 'Original invoice' },
   { key: 'customer', label: 'Customer' },
@@ -31,9 +31,9 @@ const selected = ref<SaleReturnSummary | null>(null)
 const drawer = computed({ get: () => !!selected.value, set: v => { if (!v) selected.value = null } })
 
 async function voidReturn(row: SaleReturnSummary) {
-  const { ok, reason } = await ask({ title: `Void return ${row.number}?`, description: 'Restocked pieces are taken back out of their batches and the refund is reversed. The return stays on record as void.', confirmLabel: 'Void return', requireReason: true })
+  const { ok, reason } = await ask({ title: `Void return ${row.number}?`, description: `Restocked pieces are taken back out of their batches and the ${row.refundMethod === 'credit' ? 'customer credit' : 'refund'} is reversed${row.refundMethod === 'credit' ? '' : ', so the money must be back in the drawer or account'}. The return stays on record as void.`, confirmLabel: 'Void return', requireReason: true })
   if (!ok) return
-  try { await actionsApi.voidDocument('sale-returns', row.id, reason); voided.value.add(row.id); toast.success('Return voided', row.number); reload() }
+  try { await actionsApi.voidDocument('sale-returns', row.id, reason); selected.value = null; toast.success('Return voided', row.number); reload() }
   catch (e: any) { toast.error('Could not void', e?.message) }
 }
 function printReturn(row: SaleReturnSummary) { selected.value = row; nextTick(() => setTimeout(() => window.print(), 400)) }
@@ -71,11 +71,12 @@ function exportCsv() {
         <span class="tabular"><span class="font-semibold text-emerald-600">{{ row.restockedQty }}</span><span class="text-slate-300"> / </span><span :class="row.writtenOffQty ? 'font-semibold text-rose-600' : 'text-slate-400'">{{ row.writtenOffQty }}</span> pcs</span>
       </template>
       <template #cell-refundMethod="{ row }"><UiBadge :tone="methodTone[row.refundMethod as keyof typeof methodTone]">{{ methodLabel[row.refundMethod] }}</UiBadge></template>
-      <template #cell-total="{ row }"><span class="font-semibold tabular">{{ money(row.total) }}</span></template>
+      <template #cell-total="{ row }"><span class="font-semibold tabular" :class="row.status === 'void' && 'text-slate-400 line-through'">{{ money(row.total) }}</span></template>
+      <template #cell-status="{ row }"><UiBadge :tone="row.status === 'void' ? 'neutral' : 'success'">{{ row.status === 'void' ? 'Void' : 'Posted' }}</UiBadge></template>
       <template #cell-actions="{ row }">
         <UiRowActions
           :label="row.number" :view="() => (selected = row)" remove-kind="void"
-          :remove="!voided.has(row.id) && auth.can('returns.create') ? () => voidReturn(row) : undefined"
+          :remove="row.status !== 'void' && auth.can('sales.void') ? () => voidReturn(row) : undefined"
           :items="rowItems(row)"
         />
       </template>
@@ -84,7 +85,7 @@ function exportCsv() {
     <UiDrawer v-model="drawer" width="lg">
       <template #header>
         <p class="label">Sale return</p>
-        <h2 class="font-mono text-lg font-bold text-ink">{{ selected?.number }}</h2>
+        <h2 class="flex items-center gap-2 font-mono text-lg font-bold text-ink">{{ selected?.number }}<UiBadge v-if="selected?.status === 'void'" tone="neutral">Void</UiBadge></h2>
         <p class="text-sm text-slate-500">{{ dateTime(selected?.date) }} · by {{ selected?.createdBy }}</p>
       </template>
       <div v-if="selected" class="space-y-5">
@@ -102,6 +103,10 @@ function exportCsv() {
         <div data-stagger class="rounded-2xl border border-slate-200 p-4">
           <p class="label mb-1">Reason</p>
           <p class="text-sm text-slate-700">{{ selected.reason }}</p>
+        </div>
+        <div v-if="selected.status === 'void'" data-stagger class="rounded-2xl bg-slate-50 p-4">
+          <p class="label mb-1">Why it was voided</p>
+          <p class="text-sm text-slate-700">{{ selected.voidReason }}</p>
         </div>
         <div data-stagger>
           <p class="label mb-2">Lines (per batch)</p>

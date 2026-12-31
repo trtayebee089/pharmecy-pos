@@ -38,6 +38,8 @@ export interface SaleReturnSummary {
   writtenOffQty: number
   reason: string
   createdBy: string
+  status: 'posted' | 'void'
+  voidReason: string | null
   lines: SaleReturnLine[]
 }
 

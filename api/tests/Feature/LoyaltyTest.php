@@ -9,7 +9,9 @@ use App\Models\RewardCampaign;
 use App\Models\RewardLedgerEntry;
 use App\Models\Sale;
 use App\Models\SaleItemBatch;
+use App\Models\SaleReturn;
 use App\Services\LoyaltySettings;
+use App\Services\Memberships;
 use App\Services\RewardLedger;
 
 /** Reward rules for the tests: 1 point per ৳10, 1 point = ৳1. */
@@ -173,6 +175,17 @@ it('returns the points-paid share as points and only the rest as money', functio
 
     expect(points($c))->toBe(5 + 25 - 3)
         ->and((float) Payment::where('direction', 'out')->value('amount'))->toBe(25.0);
+
+    // Voiding that return puts the points back as they were, and the same return can be made again.
+    $returnId = SaleReturn::value('id');
+    $this->actingAs($this->manager)->postJson("/api/pos/v1/sale-returns/$returnId/void", ['reason' => 'Mistake'])->assertOk();
+    expect(points($c))->toBe(5)->and(app(Memberships::class)->annualSpend($c->id))->toBe(100.0);
+
+    $this->actingAs($this->manager)->postJson("/api/pos/v1/sales/$id/returns", [
+        'items' => [['saleItemBatchId' => SaleItemBatch::first()->id, 'qtyBase' => 50, 'restock' => true]],
+        'refundMethod' => 'cash', 'reason' => 'All of it',
+    ], ['Idempotency-Key' => 'r2'])->assertCreated();
+    expect(points($c))->toBe(50);
 });
 
 // ---------------------------------------------------------------- membership discount modes

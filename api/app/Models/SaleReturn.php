@@ -10,7 +10,9 @@ class SaleReturn extends Model
 {
     protected $guarded = ['id'];
 
-    protected $casts = ['total' => 'decimal:2'];
+    protected $casts = ['total' => 'decimal:2', 'voided_at' => 'datetime'];
+
+    protected $attributes = ['status' => 'posted'];
 
     public function items(): HasMany
     {
